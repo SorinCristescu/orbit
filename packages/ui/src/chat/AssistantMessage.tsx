@@ -1,0 +1,131 @@
+"use client";
+
+import { Check, ChevronRight, Copy, RotateCw, Sparkles } from "lucide-react";
+import { useState } from "react";
+import { cn } from "../lib/cn.js";
+import type { Message } from "../hooks/useMessages.js";
+import { messageText, messageThinking } from "../hooks/useMessages.js";
+import { ErrorState } from "../state/ErrorState.js";
+import { Markdown } from "./Markdown.js";
+import { Button } from "../components/ui/Button.js";
+
+const MODEL_LABEL: Record<string, string> = {
+  "claude-opus-5": "Opus 5",
+  "claude-sonnet-5": "Sonnet 5",
+  "claude-haiku-4-5-20251001": "Haiku 4.5",
+};
+
+/**
+ * PRD §7: assistant messages are full-width and unbubbled, on the page
+ * background. No avatar, no card, no border — the answer *is* the page.
+ *
+ * `liveText` is the SSE stream on the originating client (PRD §3.2 path 1);
+ * when absent the DB row is authoritative, which is what every other device
+ * renders. Never both, or the text doubles.
+ */
+export function AssistantMessage({
+  message,
+  liveText,
+  liveThinking,
+  onRetry,
+}: {
+  message: Message;
+  liveText?: string;
+  liveThinking?: string;
+  onRetry?: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [thinkingOpen, setThinkingOpen] = useState(false);
+
+  const persisted = messageText(message);
+  const text = liveText !== undefined && liveText.length > 0 ? liveText : persisted;
+  const thinking =
+    liveThinking !== undefined && liveThinking.length > 0 ? liveThinking : messageThinking(message);
+
+  const isStreaming = message.status === "streaming" || message.status === "pending";
+  const isTruncated =
+    message.stopReason === "stopped_by_user" || message.stopReason === "interrupted";
+
+  if (message.status === "error") {
+    return (
+      <div className="py-3">
+        <ErrorState
+          title="That answer failed"
+          message={message.error ?? "The model could not complete this answer."}
+          onRetry={onRetry ?? (() => undefined)}
+        />
+      </div>
+    );
+  }
+
+  const copy = () => {
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    });
+  };
+
+  return (
+    <div className="group/msg py-3">
+      {thinking !== null && (
+        <div className="mb-2">
+          <button
+            type="button"
+            onClick={() => setThinkingOpen((o) => !o)}
+            aria-expanded={thinkingOpen}
+            className="text-fg-subtle hover:text-fg-muted flex items-center gap-1 text-xs transition-colors duration-(--duration-fast)"
+          >
+            <ChevronRight
+              className={cn(
+                "size-3 transition-transform duration-(--duration-base) ease-(--ease-orbit)",
+                thinkingOpen && "rotate-90",
+              )}
+            />
+            <Sparkles className="size-3" />
+            Thought for a moment
+          </button>
+          {thinkingOpen && (
+            <div className="border-border text-fg-muted mt-2 border-l-2 pl-3 text-sm whitespace-pre-wrap italic">
+              {thinking}
+            </div>
+          )}
+        </div>
+      )}
+
+      {text.length === 0 && isStreaming ? (
+        <p className="text-fg-subtle orbit-caret text-sm" aria-live="polite">
+          <span className="sr-only">Assistant is responding</span>
+        </p>
+      ) : (
+        <div className={cn(isStreaming && "orbit-caret")}>
+          <Markdown content={text} />
+        </div>
+      )}
+
+      {isTruncated && (
+        <p className="text-fg-subtle mt-1 text-xs italic">
+          {message.stopReason === "stopped_by_user" ? "Stopped by you" : "Answer was interrupted"}
+        </p>
+      )}
+
+      {!isStreaming && text.length > 0 && (
+        <div className="mt-1 flex items-center gap-1 opacity-0 transition-opacity duration-(--duration-base) group-hover/msg:opacity-100 focus-within:opacity-100">
+          <Button variant="ghost" size="iconSm" onClick={copy} aria-label="Copy message">
+            {copied ? <Check /> : <Copy />}
+          </Button>
+          {onRetry !== undefined && (
+            <Button variant="ghost" size="iconSm" onClick={onRetry} aria-label="Regenerate">
+              <RotateCw />
+            </Button>
+          )}
+          {message.model !== undefined && (
+            <span className="text-fg-subtle ml-1 text-xs">
+              {MODEL_LABEL[message.model] ?? message.model}
+              {message.usage !== undefined && ` · $${message.usage.costUsd.toFixed(4)}`}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

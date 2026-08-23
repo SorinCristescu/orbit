@@ -1,0 +1,137 @@
+"use client";
+
+import { PanelLeftClose, Plus, Search, Settings, X } from "lucide-react";
+import { useState } from "react";
+import { cn } from "../lib/cn.js";
+import { Button } from "../components/ui/Button.js";
+import { Tooltip } from "../components/ui/Tooltip.js";
+import { MOD_LABEL } from "../hooks/useHotkey.js";
+import type { Thread } from "./grouping.js";
+import { ThreadList } from "./ThreadList.js";
+import type { ThreadActions } from "./ThreadItem.js";
+
+export function Sidebar({
+  threads,
+  pinned,
+  searchResults,
+  activeThreadId,
+  isLoading,
+  actions,
+  onNewThread,
+  onOpenSettings,
+  onCollapse,
+  onSearchChange,
+  searchTerm,
+  className,
+}: {
+  threads: Thread[];
+  pinned: Thread[];
+  searchResults: Thread[] | undefined;
+  activeThreadId: string | null;
+  isLoading: boolean;
+  actions: ThreadActions;
+  onNewThread: () => void;
+  onOpenSettings: () => void;
+  onCollapse?: () => void;
+  onSearchChange: (term: string) => void;
+  searchTerm: string;
+  className?: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const isSearching = searchTerm.trim().length > 0;
+
+  return (
+    <aside
+      aria-label="Threads"
+      className={cn("bg-sidebar border-border flex h-full flex-col border-r", className)}
+    >
+      <div className="flex items-center gap-1 px-3 pt-3 pb-2">
+        <span className="text-fg flex-1 text-sm font-semibold tracking-tight">Orbit</span>
+        {onCollapse !== undefined && (
+          <Tooltip content="Collapse sidebar" shortcut={`${MOD_LABEL}\\`}>
+            <Button
+              variant="ghost"
+              size="iconSm"
+              aria-label="Collapse sidebar"
+              onClick={onCollapse}
+            >
+              <PanelLeftClose />
+            </Button>
+          </Tooltip>
+        )}
+      </div>
+
+      <div className="px-3 pb-2">
+        <Button variant="outline" className="w-full justify-start" onClick={onNewThread}>
+          <Plus />
+          New thread
+          <kbd className="text-fg-subtle ml-auto text-xs">{MOD_LABEL}N</kbd>
+        </Button>
+      </div>
+
+      <div className="px-3 pb-2">
+        <div
+          className={cn(
+            "border-border bg-canvas flex items-center gap-2 rounded-lg border px-2.5 transition-colors duration-(--duration-fast)",
+            focused && "border-border-strong ring-2 ring-(--ring)",
+          )}
+        >
+          <Search className="text-fg-subtle size-3.5 shrink-0" aria-hidden />
+          <input
+            type="search"
+            value={searchTerm}
+            onChange={(e) => onSearchChange(e.target.value)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && searchTerm.length > 0) {
+                e.stopPropagation();
+                onSearchChange("");
+              }
+            }}
+            placeholder="Search threads"
+            aria-label="Search threads"
+            className="text-fg placeholder:text-fg-subtle min-w-0 flex-1 bg-transparent py-1.5 text-sm outline-none [&::-webkit-search-cancel-button]:hidden"
+          />
+          {searchTerm.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onSearchChange("")}
+              aria-label="Clear search"
+              className="text-fg-subtle hover:text-fg"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <nav className="min-h-0 flex-1 overflow-y-auto">
+        {isSearching ? (
+          <ThreadList
+            threads={searchResults ?? []}
+            pinned={[]}
+            activeThreadId={activeThreadId}
+            isLoading={searchResults === undefined}
+            actions={actions}
+          />
+        ) : (
+          <ThreadList
+            threads={threads}
+            pinned={pinned}
+            activeThreadId={activeThreadId}
+            isLoading={isLoading}
+            actions={actions}
+          />
+        )}
+      </nav>
+
+      <div className="border-border border-t p-2">
+        <Button variant="ghost" className="w-full justify-start" onClick={onOpenSettings}>
+          <Settings />
+          Settings
+        </Button>
+      </div>
+    </aside>
+  );
+}
