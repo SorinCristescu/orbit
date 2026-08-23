@@ -1,0 +1,95 @@
+import { v } from "convex/values";
+import { internalQuery } from "../_generated/server.js";
+import type { Doc } from "../_generated/dataModel.js";
+import { modelId } from "../model/ids.js";
+
+/**
+ * One read for everything a generation needs: thread, model, replayable
+ * history with resolved image URLs, active skill bodies, and memories.
+ * Composed server-side so the action makes a single round trip (no waterfall).
+ */
+export const forGeneration = internalQuery({
+  args: { threadId: v.id("threads"), userId: v.id("users"), historyLimit: v.optional(v.number()) },
+  returns: v.object({
+    model: modelId,
+    summary: v.optional(v.string()),
+    userName: v.optional(v.string()),
+    messages: v.array(
+      v.object({
+        role: v.union(v.literal("user"), v.literal("assistant")),
+        blocks: v.array(
+          v.object({
+            type: v.union(v.literal("text"), v.literal("image"), v.literal("thinking")),
+            text: v.optional(v.string()),
+            thinking: v.optional(v.string()),
+            imageUrl: v.optional(v.string()),
+            mimeType: v.optional(v.string()),
+          }),
+        ),
+      }),
+    ),
+    skills: v.array(v.object({ name: v.string(), body: v.string() })),
+    memories: v.array(v.string()),
+  }),
+  handler: async (ctx, { threadId, userId, historyLimit }) => {
+    const thread = await ctx.db.get(threadId);
+    if (thread === null || thread.userId !== userId) {
+      throw new Error("Thread not found");
+    }
+    const user = await ctx.db.get(userId);
+
+    const recent = await ctx.db
+      .query("messages")
+      .withIndex("by_thread", (q) => q.eq("threadId", threadId))
+      .order("desc")
+      .take(historyLimit ?? 100);
+    recent.reverse();
+
+    const messages = [];
+    for (const message of recent) {
+      // An errored assistant turn has no content worth replaying and would
+      // teach the model that empty answers are acceptable.
+      if (message.role === "assistant" && message.status === "error") continue;
+
+      const blocks = [];
+      for (const block of message.content) {
+        if (block.type === "text") {
+          blocks.push({ type: "text" as const, text: block.text });
+        } else if (block.type === "thinking") {
+          blocks.push({ type: "thinking" as const, thinking: block.thinking });
+        } else {
+          // Storage URLs expire, so they are minted on read and never stored.
+          const url = await ctx.storage.getUrl(block.storageId);
+          if (url !== null) {
+            blocks.push({ type: "image" as const, imageUrl: url, mimeType: block.mimeType });
+          }
+        }
+      }
+      if (blocks.length > 0) messages.push({ role: message.role, blocks });
+    }
+
+    const skillDocs = await Promise.all(thread.activeSkillIds.map((id) => ctx.db.get(id)));
+    const skills = skillDocs
+      .filter((s): s is Doc<"skills"> => s !== null && s.enabled)
+      .map((s) => ({ name: s.name, body: s.body }));
+
+    // PRD §5 F3(b): retrieved per message. Vector retrieval lands in P4; until
+    // then the full set is injected, which is correct for a single user.
+    const memoryDocs =
+      thread.incognito === true
+        ? []
+        : await ctx.db
+            .query("memories")
+            .withIndex("by_user", (q) => q.eq("userId", userId))
+            .take(50);
+
+    return {
+      model: thread.model,
+      ...(thread.summary === undefined ? {} : { summary: thread.summary }),
+      ...(user?.name === undefined ? {} : { userName: user.name }),
+      messages,
+      skills,
+      memories: memoryDocs.map((m) => m.text),
+    };
+  },
+});

@@ -1,0 +1,23 @@
+import { defineApp } from "convex/server";
+import { v } from "convex/values";
+import rateLimiter from "@convex-dev/rate-limiter/convex.config";
+
+/**
+ * PRD §3.1 — the critical invariant. Every one of these is a server-only
+ * secret; none may ever reach a client bundle. Declaring them here gives a
+ * typed `env` export, so a missing var fails at push time rather than at 3am
+ * inside an action.
+ */
+const app = defineApp({
+  env: {
+    ANTHROPIC_API_KEY: v.string(),
+    ELEVENLABS_API_KEY: v.string(),
+    CLERK_WEBHOOK_SECRET: v.string(),
+    CLERK_JWT_ISSUER_DOMAIN: v.string(),
+    ELEVENLABS_DEFAULT_VOICE_ID: v.optional(v.string()),
+  },
+});
+
+app.use(rateLimiter);
+
+export default app;

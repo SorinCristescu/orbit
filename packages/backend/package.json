@@ -1,0 +1,28 @@
+{
+  "name": "@orbit/backend",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./api": "./convex/_generated/api.js",
+    "./dataModel": "./convex/_generated/dataModel.js",
+    "./models": "./convex/model/ids.ts"
+  },
+  "scripts": {
+    "dev": "convex dev",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.120.0",
+    "@convex-dev/rate-limiter": "^0.2.12",
+    "convex": "^1.28.0",
+    "svix": "^1.79.0",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

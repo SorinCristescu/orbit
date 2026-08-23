@@ -16,3 +16,6 @@ packages/backend/convex/_generated/
 .DS_Store
 *.log
 release/
+
+# Convex local anonymous deployment state
+packages/backend/.env.local

@@ -1,0 +1,23 @@
+{
+  /* Extends the workspace base so `convex dev` and `pnpm typecheck` enforce the
+   * SAME rules. Convex generates this file with a plain `strict`, which is
+   * weaker than the root config — leaving them to disagree means a push can go
+   * green on code the repo typecheck rejects. */
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    /* Required by Convex. */
+    "target": "ESNext",
+    "lib": ["ES2023", "dom"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "isolatedModules": true,
+    "noEmit": true,
+    "forceConsistentCasingInFileNames": true,
+    "jsx": "react-jsx",
+    "allowJs": true,
+    "allowSyntheticDefaultImports": true,
+    "skipLibCheck": true
+  },
+  "include": ["./**/*"],
+  "exclude": ["./_generated"]
+}

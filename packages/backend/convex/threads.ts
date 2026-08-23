@@ -1,0 +1,253 @@
+import { v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server.js";
+import type { Doc, Id } from "./_generated/dataModel.js";
+import { requireOwnedThread, requireUser } from "./lib/identity.js";
+import { DEFAULT_MODEL, modelId } from "./model/ids.js";
+
+const threadShape = v.object({
+  _id: v.id("threads"),
+  _creationTime: v.number(),
+  userId: v.id("users"),
+  title: v.string(),
+  model: modelId,
+  activeSkillIds: v.array(v.id("skills")),
+  pinned: v.boolean(),
+  archived: v.boolean(),
+  lastMessageAt: v.number(),
+  tokenTotals: v.object({ input: v.number(), output: v.number(), cacheRead: v.number() }),
+  summary: v.optional(v.string()),
+  summarizedThroughMs: v.optional(v.number()),
+  incognito: v.optional(v.boolean()),
+});
+
+export const create = mutation({
+  args: {
+    title: v.optional(v.string()),
+    model: v.optional(modelId),
+    incognito: v.optional(v.boolean()),
+  },
+  returns: v.id("threads"),
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+    return await ctx.db.insert("threads", {
+      userId: user._id,
+      // Replaced by generateTitle after the first exchange (PRD §4).
+      title: args.title ?? "New thread",
+      model: args.model ?? user.preferences.defaultModel ?? DEFAULT_MODEL,
+      activeSkillIds: [],
+      pinned: false,
+      archived: false,
+      lastMessageAt: Date.now(),
+      tokenTotals: { input: 0, output: 0, cacheRead: 0 },
+      ...(args.incognito === undefined ? {} : { incognito: args.incognito }),
+    });
+  },
+});
+
+/**
+ * PRD §5 F9: the sidebar groups by recency. The index is
+ * [userId, archived, lastMessageAt] so descending order arrives already
+ * grouped-ready and the client only has to bucket by date, never sort.
+ */
+export const list = query({
+  args: { archived: v.optional(v.boolean()), paginationOpts: paginationOptsValidator },
+  returns: v.object({
+    page: v.array(threadShape),
+    isDone: v.boolean(),
+    continueCursor: v.string(),
+    splitCursor: v.optional(v.union(v.string(), v.null())),
+    pageStatus: v.optional(
+      v.union(v.literal("SplitRecommended"), v.literal("SplitRequired"), v.null()),
+    ),
+  }),
+  handler: async (ctx, { archived, paginationOpts }) => {
+    const user = await requireUser(ctx);
+    return await ctx.db
+      .query("threads")
+      .withIndex("by_user_recent", (q) =>
+        q.eq("userId", user._id).eq("archived", archived ?? false),
+      )
+      .order("desc")
+      .paginate(paginationOpts);
+  },
+});
+
+/** Pinned threads render as their own section, so they are a separate small read. */
+export const listPinned = query({
+  args: {},
+  returns: v.array(threadShape),
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    const recent = await ctx.db
+      .query("threads")
+      .withIndex("by_user_recent", (q) => q.eq("userId", user._id).eq("archived", false))
+      .order("desc")
+      .take(200);
+    return recent.filter((t) => t.pinned);
+  },
+});
+
+export const get = query({
+  args: { threadId: v.id("threads") },
+  returns: v.union(threadShape, v.null()),
+  handler: async (ctx, { threadId }) => {
+    const user = await requireUser(ctx);
+    const thread = await ctx.db.get(threadId);
+    if (thread === null || thread.userId !== user._id) return null;
+    return thread;
+  },
+});
+
+export const rename = mutation({
+  args: { threadId: v.id("threads"), title: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { threadId, title }) => {
+    const user = await requireUser(ctx);
+    await requireOwnedThread(ctx, threadId, user._id);
+    await ctx.db.patch(threadId, { title: title.slice(0, 200) });
+    return null;
+  },
+});
+
+export const setPinned = mutation({
+  args: { threadId: v.id("threads"), pinned: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { threadId, pinned }) => {
+    const user = await requireUser(ctx);
+    await requireOwnedThread(ctx, threadId, user._id);
+    await ctx.db.patch(threadId, { pinned });
+    return null;
+  },
+});
+
+export const setArchived = mutation({
+  args: { threadId: v.id("threads"), archived: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { threadId, archived }) => {
+    const user = await requireUser(ctx);
+    await requireOwnedThread(ctx, threadId, user._id);
+    await ctx.db.patch(threadId, { archived });
+    return null;
+  },
+});
+
+export const setModel = mutation({
+  args: { threadId: v.id("threads"), model: modelId },
+  returns: v.null(),
+  handler: async (ctx, { threadId, model }) => {
+    const user = await requireUser(ctx);
+    await requireOwnedThread(ctx, threadId, user._id);
+    // PRD §5 F2 AC1: history is untouched, so the next turn replays in full.
+    await ctx.db.patch(threadId, { model });
+    return null;
+  },
+});
+
+export const setActiveSkills = mutation({
+  args: { threadId: v.id("threads"), skillIds: v.array(v.id("skills")) },
+  returns: v.null(),
+  handler: async (ctx, { threadId, skillIds }) => {
+    const user = await requireUser(ctx);
+    await requireOwnedThread(ctx, threadId, user._id);
+    await ctx.db.patch(threadId, { activeSkillIds: skillIds });
+    return null;
+  },
+});
+
+/**
+ * Cascade: messages, then their stored blobs, then the thread. Done inline
+ * because a thread's message count is bounded by the context window in
+ * practice; a runaway thread would hit the 8k-write ceiling, which is the
+ * signal to move this to the migrations component.
+ */
+export const remove = mutation({
+  args: { threadId: v.id("threads") },
+  returns: v.null(),
+  handler: async (ctx, { threadId }) => {
+    const user = await requireUser(ctx);
+    await requireOwnedThread(ctx, threadId, user._id);
+
+    const messages = await ctx.db
+      .query("messages")
+      .withIndex("by_thread", (q) => q.eq("threadId", threadId))
+      .collect();
+
+    for (const message of messages) {
+      for (const block of message.content) {
+        if (block.type === "image") await ctx.storage.delete(block.storageId);
+      }
+      if (message.audioStorageId !== undefined) {
+        await ctx.storage.delete(message.audioStorageId);
+      }
+      await ctx.db.delete(message._id);
+    }
+    await ctx.db.delete(threadId);
+    return null;
+  },
+});
+
+/** PRD §5 F9: ⌘K fuzzy thread search over titles. */
+export const search = query({
+  args: { term: v.string(), limit: v.optional(v.number()) },
+  returns: v.array(threadShape),
+  handler: async (ctx, { term, limit }) => {
+    const user = await requireUser(ctx);
+    if (term.trim().length === 0) return [];
+    return await ctx.db
+      .query("threads")
+      .withSearchIndex("search_title", (q) => q.search("title", term).eq("userId", user._id))
+      .take(Math.min(limit ?? 20, 50));
+  },
+});
+
+export const forGeneration = internalQuery({
+  args: { threadId: v.id("threads") },
+  returns: v.union(threadShape, v.null()),
+  handler: async (ctx, { threadId }): Promise<Doc<"threads"> | null> => {
+    return await ctx.db.get(threadId);
+  },
+});
+
+export const recordUsage = internalMutation({
+  args: {
+    threadId: v.id("threads"),
+    input: v.number(),
+    output: v.number(),
+    cacheRead: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { threadId, input, output, cacheRead }) => {
+    const thread = await ctx.db.get(threadId);
+    if (thread === null) return null;
+    await ctx.db.patch(threadId, {
+      tokenTotals: {
+        input: thread.tokenTotals.input + input,
+        output: thread.tokenTotals.output + output,
+        cacheRead: thread.tokenTotals.cacheRead + cacheRead,
+      },
+    });
+    return null;
+  },
+});
+
+export const setTitle = internalMutation({
+  args: { threadId: v.id("threads"), title: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { threadId, title }) => {
+    await ctx.db.patch(threadId, { title: title.slice(0, 200) });
+    return null;
+  },
+});
+
+export const setSummary = internalMutation({
+  args: { threadId: v.id("threads"), summary: v.string(), throughMs: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { threadId, summary, throughMs }) => {
+    await ctx.db.patch(threadId, { summary, summarizedThroughMs: throughMs });
+    return null;
+  },
+});
+
+export type ThreadDoc = Doc<"threads">;
+export type ThreadId = Id<"threads">;
