@@ -94,11 +94,41 @@ pnpm --filter @orbit/backend test       # pure-logic tests, no deployment needed
 `internal`, so none of it is reachable from a client — only from the CLI or
 dashboard, both of which already require deploy credentials.
 
+## Verified against the real Anthropic API
+
+| Check | Result |
+|---|---|
+| `claude-haiku-4-5-20251001` -> `claude-haiku-4-5` wire mapping | correct; a wrong id would 400 |
+| Romanian in -> Romanian title out | `Debounce pentru input in React fara librarie` |
+| Prompt cache, turn 1 | `cache_creation: 8459`, `cache_read: 0` |
+| Prompt cache, turn 2 | `cache_creation: 0`, `cache_read: 8459` -> §6.4 ordering works |
+| Cost effect of the cache | $0.0354 -> $0.0043, ~8x cheaper per turn |
+| Cache across *different* threads | hits; the key is prefix content, not thread |
+| Batching on a 1401-token answer | 32 writes, not 1401 -> 44x reduction |
+
+Two things the live run corrected that no unit test could have:
+
+1. **Deltas are not tokens.** A single `text_delta` carried ~140 characters
+   (~35 tokens), so counting deltas made the 80-token rule fire at ~2800 tokens
+   and never bind. `DeltaBatcher` now estimates tokens from characters.
+2. **Effort is a cost lever, not a quality dial.** `effort: "high"` on Sonnet
+   produced 1401 output tokens against the ~800 PRD §8 budgets while buying
+   ~66ms of first-token latency. Effort now follows PRD §5 F2's taxonomy —
+   `high` for Opus (the deliberate choice), `medium` for Sonnet (the default).
+
+Measured first-token latency on Sonnet, relevant to PRD §5 F1 AC1 (<1.5s):
+adaptive+high 1674ms, adaptive+low 1608ms, thinking disabled 1495ms. Most of
+that is network RTT, so adaptive thinking stays on.
+
 ## What is not verified yet
 
-- An end-to-end `ask` against the real Anthropic API. Needs a live
-  `ANTHROPIC_API_KEY` and a Clerk-signed JWT; the DB half of the dual path is
-  verified, the provider half is not.
-- `transcribe`, `mintScribeToken`, and `speak` against real ElevenLabs endpoints.
-- Rate limiter behaviour under load. The component is wired and typechecks;
-  no runtime trip has been observed.
+- `POST /stream` end to end through the HTTP layer. The generation core it
+  wraps is verified above (via a temporary probe, since removed); what remains
+  unproven is the auth check, SSE framing to the caller, and rate limiting.
+  Needs a Clerk-signed JWT.
+- `transcribe`, `mintScribeToken`, and `speak` against real ElevenLabs
+  endpoints. Needs `ELEVENLABS_API_KEY`.
+- Clerk webhook delivery from Clerk itself. The signature path is proven with a
+  locally svix-signed payload, but a local deployment is not reachable from
+  Clerk — needs a linked cloud project.
+- Rate limiter behaviour under load. Wired and typechecking; never tripped.

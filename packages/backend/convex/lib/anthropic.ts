@@ -39,9 +39,15 @@ function shapeFor(model: ModelId, maxTokens: number | undefined): Record<string,
     model: wireModel(model),
     max_tokens: maxTokens ?? MAX_OUTPUT_TOKENS,
     // display:"summarized" is opt-in — the default omits the text, which would
-    // render a collapsed thinking panel as blank.
+    // render a collapsed thinking panel as blank. Measured cost of adaptive
+    // thinking on an easy question is ~180ms of first-token latency, which
+    // PRD §5 F1 AC1 can absorb, so it stays on.
     thinking: { type: "adaptive", display: "summarized" },
-    output_config: { effort: "high" },
+    // Effort follows PRD §5 F2's model taxonomy rather than one global setting:
+    // Opus is the deliberate ⌘1 "think hard" choice, Sonnet is the everyday
+    // default. Measured, effort:high on Sonnet produced 1401 output tokens for
+    // one answer against the ~800 PRD §8 budgets, and bought ~66ms of latency.
+    output_config: { effort: model === "claude-opus-5" ? "high" : "medium" },
   };
 }
 

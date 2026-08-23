@@ -9,6 +9,14 @@
  */
 export const FLUSH_INTERVAL_MS = 250;
 export const FLUSH_TOKEN_COUNT = 80;
+/**
+ * Anthropic does not stream one token per SSE delta. Measured against the live
+ * API, a single `text_delta` carried ~140 characters (~35 tokens), so counting
+ * deltas would have made the 80-token rule fire at ~2800 tokens and never bind.
+ * Characters divided by this is the standard English token approximation and is
+ * an order of magnitude closer to what the PRD's rule actually means.
+ */
+export const CHARS_PER_TOKEN = 4;
 
 export interface DeltaBatcherOptions {
   readonly onFlush: (text: string) => Promise<void>;
@@ -38,14 +46,14 @@ export class DeltaBatcher {
   }
 
   /**
-   * One call per SSE text_delta. Anthropic emits roughly one delta per token,
-   * so delta count is the token proxy — exact enough for a flush heuristic and
-   * far cheaper than tokenising mid-stream.
+   * One call per SSE text_delta. Deltas are chunks, not tokens, so the pending
+   * count is estimated from characters — cheap, and close enough for a flush
+   * heuristic without tokenising mid-stream.
    */
   async push(delta: string): Promise<void> {
     if (delta.length === 0) return;
     this.#buffer += delta;
-    this.#pendingTokens += 1;
+    this.#pendingTokens += Math.max(1, Math.round(delta.length / CHARS_PER_TOKEN));
 
     const elapsed = this.#now() - this.#lastFlushAt;
     if (this.#pendingTokens >= this.#tokenCount || elapsed >= this.#intervalMs) {
