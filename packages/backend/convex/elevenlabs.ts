@@ -8,6 +8,7 @@ import type { Doc } from "./_generated/dataModel.js";
 import { enforceLimit } from "./rateLimit.js";
 import { humanizeTranscriptionError } from "./lib/errors.js";
 import { stripCodeForSpeech } from "./lib/text.js";
+import { sanitizeKeyterms } from "./lib/keyterms.js";
 import { jsonError } from "./lib/http.js";
 
 const API = "https://api.elevenlabs.io/v1";
@@ -57,11 +58,11 @@ export const transcribe = action({
     // RO/EN switching — the reason Scribe was chosen over Nova-3 (PRD §0.2).
     if (language !== "auto") form.append("language_code", language);
 
-    const keyterms = user.preferences.sttKeyterms ?? [];
-    if (keyterms.length > 0) {
-      // Batch accepts up to 1000 keyterms of 50 chars each (PRD §5 F6).
-      const trimmed = keyterms.slice(0, 1000).map((k) => k.slice(0, 50));
-      form.append("keyterms", JSON.stringify(trimmed));
+    // Each keyterm is its own repeated field. A JSON array is read literally
+    // by the API and rejected for its brackets — verified against the live
+    // endpoint, see lib/keyterms.ts.
+    for (const term of sanitizeKeyterms(user.preferences.sttKeyterms ?? [])) {
+      form.append("keyterms", term);
     }
 
     try {

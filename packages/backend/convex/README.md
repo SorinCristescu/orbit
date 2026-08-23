@@ -120,15 +120,57 @@ Measured first-token latency on Sonnet, relevant to PRD §5 F1 AC1 (<1.5s):
 adaptive+high 1674ms, adaptive+low 1608ms, thinking disabled 1495ms. Most of
 that is network RTT, so adaptive thinking stays on.
 
+## Verified against the real ElevenLabs API
+
+Full round trip through Orbit's own code paths, on the cloud deployment:
+TTS (Flash v2.5) -> Convex storage -> STT (Scribe v2).
+
+| Check | Result |
+|---|---|
+| Romanian + English code-switch, both directions | `Hai sa facem un refactor ... cu useEffect ... fisa pacientului in NeuralMed` |
+| Diacritics preserved (PRD §5 F6 AC3) | `sa`, `verificam`, `fisa` all intact |
+| Detected language | `ron` @ 0.956 confidence |
+| Time to audio (PRD §5 F7 AC1 <800ms) | **370ms** |
+| Transcript latency (PRD §5 F6 AC1 <1.5s) | **1258ms** |
+| Fenced code stripped (PRD §5 F7 AC3) | `(code block skipped)`, not read out |
+| Realtime single-use token | mints; only the token crosses the boundary |
+
+**Bug this found.** `keyterms` must be sent as repeated form fields, not a JSON
+array — the array form is read literally and rejected for its brackets. Since
+PRD §5 F6 calls keyterms "the highest-leverage accuracy tweak available", the
+original code would have failed every dictation, silently, for exactly the
+users who had configured it. Probing the live endpoint established the rules
+now encoded and tested in `lib/keyterms.ts`:
+
+- one repeated `keyterms` field per term (a JSON array 400s)
+- `[` or `]` anywhere in a term => 400 "Some keyword contains invalid characters"
+- an empty term => 400 "Keyword cannot be empty" — and one bad term fails the
+  *whole* transcription, not just that term
+- spaces, commas, quotes and Romanian diacritics are all accepted
+
 ## What is not verified yet
 
 - `POST /stream` end to end through the HTTP layer. The generation core it
   wraps is verified above (via a temporary probe, since removed); what remains
   unproven is the auth check, SSE framing to the caller, and rate limiting.
   Needs a Clerk-signed JWT.
-- `transcribe`, `mintScribeToken`, and `speak` against real ElevenLabs
-  endpoints. Needs `ELEVENLABS_API_KEY`.
-- Clerk webhook delivery from Clerk itself. The signature path is proven with a
-  locally svix-signed payload, but a local deployment is not reachable from
-  Clerk — needs a linked cloud project.
 - Rate limiter behaviour under load. Wired and typechecking; never tripped.
+- `POST /stream` and `POST /tts` through the HTTP layer with a real Clerk JWT.
+  Both reject unauthenticated callers correctly (401) and the code they wrap is
+  verified above; what remains unproven is the authenticated path.
+
+## Clerk webhook — verified on the cloud deployment
+
+`POST https://<deployment>.convex.site/clerk-webhook`
+
+| Case | Result |
+|---|---|
+| Valid svix signature, `user.created` | 200, user row created with defaults |
+| Tampered signature | 400, **no row created** |
+| `user.updated` | 200, name updated, still exactly 1 row |
+| Unmodelled event type (`session.created`) | 204 ack, no write |
+
+`upsertFromClerk` deliberately patches only `email`, `name` and `imageUrl`. It
+never rewrites `preferences` — Clerk fires `user.updated` for something as
+minor as an avatar change, and a full-document upsert would silently reset the
+user's hotkeys, model default, theme and TTS voice.

@@ -55,6 +55,19 @@ export const seedUserMessage = internalMutation({
   },
 });
 
+export const seedKeyterms = internalMutation({
+  args: { userId: v.id("users"), keyterms: v.array(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { userId, keyterms }) => {
+    const user = await ctx.db.get(userId);
+    if (user === null) return null;
+    await ctx.db.patch(userId, {
+      preferences: { ...user.preferences, sttKeyterms: keyterms },
+    });
+    return null;
+  },
+});
+
 /** Read-back used by the verification script to assert persisted state. */
 export const inspectThread = internalQuery({
   args: { threadId: v.id("threads") },
