@@ -72,6 +72,13 @@ export default tseslint.config(
     rules: providerSdksAreBackendOnly,
   },
   {
+    // Dev utilities that run under Node directly, not through a bundler.
+    files: ["scripts/**/*.mjs"],
+    languageOptions: {
+      globals: { console: "readonly", process: "readonly", fetch: "readonly", URL: "readonly" },
+    },
+  },
+  {
     // House style: packages/ui is shell-agnostic so a Tauri shell stays a contained rewrite.
     files: ["packages/ui/**/*.{ts,tsx}"],
     rules: {

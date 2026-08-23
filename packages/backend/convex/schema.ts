@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { modelId } from "./model/ids.js";
+import { effortLevel, thinkingMode } from "./model/reasoning.js";
 
 /**
  * PRD §4 verbatim, with three additions the PRD's prose requires but its code
@@ -46,6 +47,10 @@ export default defineSchema({
     }),
     summary: v.optional(v.string()),
     summarizedThroughMs: v.optional(v.number()),
+    // PRD §5 F1 AC1 vs answer quality is a user call, not a hardcoded default.
+    // Unset means "use the per-model default" (see model/reasoning.ts).
+    thinking: v.optional(thinkingMode),
+    effort: v.optional(effortLevel),
     // PRD §6.5: per-thread flag that skips memory extraction.
     incognito: v.optional(v.boolean()),
   })

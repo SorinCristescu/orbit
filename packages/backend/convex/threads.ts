@@ -4,6 +4,7 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import type { Doc, Id } from "./_generated/dataModel.js";
 import { requireOwnedThread, requireUser } from "./lib/identity.js";
 import { DEFAULT_MODEL, modelId } from "./model/ids.js";
+import { defaultReasoningFor, effortLevel, thinkingMode } from "./model/reasoning.js";
 
 const threadShape = v.object({
   _id: v.id("threads"),
@@ -19,6 +20,8 @@ const threadShape = v.object({
   summary: v.optional(v.string()),
   summarizedThroughMs: v.optional(v.number()),
   incognito: v.optional(v.boolean()),
+  thinking: v.optional(thinkingMode),
+  effort: v.optional(effortLevel),
 });
 
 export const create = mutation({
@@ -141,6 +144,52 @@ export const setModel = mutation({
     // PRD §5 F2 AC1: history is untouched, so the next turn replays in full.
     await ctx.db.patch(threadId, { model });
     return null;
+  },
+});
+
+/**
+ * PRD §5 F1 AC1 (<1.5s to first text) trades directly against answer quality,
+ * so the choice belongs to the user rather than to a hardcoded default.
+ * Unset falls back to the per-model default in model/reasoning.ts.
+ */
+export const setReasoning = mutation({
+  args: {
+    threadId: v.id("threads"),
+    thinking: v.optional(thinkingMode),
+    effort: v.optional(effortLevel),
+  },
+  returns: v.null(),
+  handler: async (ctx, { threadId, thinking, effort }) => {
+    const user = await requireUser(ctx);
+    await requireOwnedThread(ctx, threadId, user._id);
+    await ctx.db.patch(threadId, {
+      ...(thinking === undefined ? {} : { thinking }),
+      ...(effort === undefined ? {} : { effort }),
+    });
+    return null;
+  },
+});
+
+/**
+ * What the composer renders as the current state. Unset fields resolve to the
+ * per-model default so the control is never blank.
+ */
+export const reasoningFor = query({
+  args: { threadId: v.id("threads") },
+  returns: v.union(
+    v.object({ thinking: thinkingMode, effort: effortLevel, isDefault: v.boolean() }),
+    v.null(),
+  ),
+  handler: async (ctx, { threadId }) => {
+    const user = await requireUser(ctx);
+    const thread = await ctx.db.get(threadId);
+    if (thread === null || thread.userId !== user._id) return null;
+    const fallback = defaultReasoningFor(thread.model);
+    return {
+      thinking: thread.thinking ?? fallback.thinking,
+      effort: thread.effort ?? fallback.effort,
+      isDefault: thread.thinking === undefined && thread.effort === undefined,
+    };
   },
 });
 

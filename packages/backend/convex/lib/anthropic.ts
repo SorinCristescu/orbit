@@ -3,6 +3,7 @@ import { z } from "zod";
 import { env } from "../_generated/server.js";
 import type { ModelId } from "../model/ids.js";
 import { MAX_OUTPUT_TOKENS, wireModel } from "../model/ids.js";
+import { reconcile, type ReasoningSettings } from "../model/reasoning.js";
 import { parseSseFrames } from "./sse.js";
 
 /**
@@ -24,6 +25,8 @@ export interface GenerateRequest {
   readonly system: Anthropic.TextBlockParam[];
   readonly messages: Anthropic.MessageParam[];
   readonly maxTokens?: number;
+  /** Unset falls back to the per-model default in model/reasoning.ts. */
+  readonly reasoning?: Partial<ReasoningSettings>;
 }
 
 /**
@@ -31,23 +34,26 @@ export interface GenerateRequest {
  * effort control; Haiku 4.5 predates both and rejects them, so capability is
  * keyed off the model rather than assumed uniform.
  */
-function shapeFor(model: ModelId, maxTokens: number | undefined): Record<string, unknown> {
+function shapeFor(
+  model: ModelId,
+  maxTokens: number | undefined,
+  requested: Partial<ReasoningSettings> | undefined,
+): Record<string, unknown> {
+  // Haiku 4.5 predates both adaptive thinking and the effort control and
+  // rejects either, so capability is keyed off the model, not assumed uniform.
   if (model === "claude-haiku-4-5-20251001") {
     return { model: wireModel(model), max_tokens: maxTokens ?? 8192 };
   }
+
+  const { thinking, effort } = reconcile(model, requested ?? {});
   return {
     model: wireModel(model),
     max_tokens: maxTokens ?? MAX_OUTPUT_TOKENS,
-    // display:"summarized" is opt-in — the default omits the text, which would
-    // render a collapsed thinking panel as blank. Measured cost of adaptive
-    // thinking on an easy question is ~180ms of first-token latency, which
-    // PRD §5 F1 AC1 can absorb, so it stays on.
-    thinking: { type: "adaptive", display: "summarized" },
-    // Effort follows PRD §5 F2's model taxonomy rather than one global setting:
-    // Opus is the deliberate ⌘1 "think hard" choice, Sonnet is the everyday
-    // default. Measured, effort:high on Sonnet produced 1401 output tokens for
-    // one answer against the ~800 PRD §8 budgets, and bought ~66ms of latency.
-    output_config: { effort: model === "claude-opus-5" ? "high" : "medium" },
+    // display:"summarized" is opt-in; the default omits the text, which would
+    // render a collapsed thinking panel as blank.
+    thinking:
+      thinking === "adaptive" ? { type: "adaptive", display: "summarized" } : { type: "disabled" },
+    output_config: { effort },
   };
 }
 
@@ -146,7 +152,7 @@ export async function* streamGeneration(
     method: "POST",
     headers: headers(),
     body: JSON.stringify({
-      ...shapeFor(request.model, request.maxTokens),
+      ...shapeFor(request.model, request.maxTokens, request.reasoning),
       system: request.system,
       messages: request.messages,
       stream: true,
@@ -194,7 +200,7 @@ export async function generateText(request: GenerateRequest): Promise<string> {
     method: "POST",
     headers: headers(),
     body: JSON.stringify({
-      ...shapeFor(request.model, request.maxTokens),
+      ...shapeFor(request.model, request.maxTokens, request.reasoning),
       system: request.system,
       messages: request.messages,
     }),

@@ -148,6 +148,36 @@ now encoded and tested in `lib/keyterms.ts`:
   *whole* transcription, not just that term
 - spaces, commas, quotes and Romanian diacritics are all accepted
 
+## Reasoning controls (thinking / effort)
+
+PRD §5 F1 AC1 (<1.5s to first text) trades directly against answer quality, so
+the choice is exposed to the user rather than hardcoded — the same shape as
+Claude desktop's extended-thinking control.
+
+- **Per thread**: `threads:setReasoning({ threadId, thinking?, effort? })`
+- **Read for the UI**: `threads:reasoningFor({ threadId })` resolves unset
+  fields to the per-model default, so the control is never blank
+- **Per message**: `POST /stream` accepts `thinking` / `effort`, which override
+  the thread setting for that turn only
+- **Defaults** (`model/reasoning.ts`) follow PRD §5 F2's taxonomy: Opus is the
+  deliberate ⌘1 "think hard" choice (`adaptive` / `high`); Sonnet is the
+  everyday default and stays fast (`off` / `medium`)
+
+`reconcile()` clamps one illegal combination the UI can otherwise express:
+Anthropic rejects `thinking: disabled` at effort `xhigh` or `max` with a 400,
+so that pairing is lowered to `high` instead of failing mid-answer.
+
+Verified live: an Opus thread produced `start -> thinking -> delta -> done`
+with 295 characters of thinking persisted, and the clamped combination
+returned 200 rather than 400.
+
+**On the latency numbers:** an early three-run sample suggested thinking-off
+was consistently ~800ms faster on Sonnet. Later runs were far noisier and at
+times inverted that ordering, so treat the gap as real but small relative to
+run-to-run variance, and the absolute figures as indicative only. Making this
+a user control rather than a fixed default is what actually resolves the
+tension; the measurements only informed which way the default should lean.
+
 ## What is not verified yet
 
 - `POST /stream` end to end through the HTTP layer. The generation core it
@@ -155,9 +185,26 @@ now encoded and tested in `lib/keyterms.ts`:
   unproven is the auth check, SSE framing to the caller, and rate limiting.
   Needs a Clerk-signed JWT.
 - Rate limiter behaviour under load. Wired and typechecking; never tripped.
-- `POST /stream` and `POST /tts` through the HTTP layer with a real Clerk JWT.
-  Both reject unauthenticated callers correctly (401) and the code they wrap is
-  verified above; what remains unproven is the authenticated path.
+- `POST /tts` with a real Clerk JWT. The unauthenticated rejection is verified
+  and the ElevenLabs round trip is verified through the action's own code, but
+  the authenticated HTTP path has not been exercised.
+
+## Verified: `POST /stream` with a real Clerk JWT
+
+Driven through `ConvexHttpClient` with a genuine Clerk session token minted by
+`scripts/mint-test-jwt.mjs` — the same path `apps/web` will use.
+
+| Check | Result |
+|---|---|
+| `users:current` with JWT | returns the user; Clerk -> Convex auth works |
+| `threads:create`, `messages:appendUserMessage` | authenticated mutations succeed |
+| `POST /stream` | 200, `text/event-stream` |
+| SSE frame order | `start -> delta -> done` (and `thinking` when adaptive) |
+| Usage recorded | `{inputTokens, outputTokens, cache*, costUsd}` on the row |
+| Latency split | ~450ms backend setup, remainder is Anthropic TTFT |
+
+The `start` frame arrives at ~450ms, so the UI can render the assistant bubble
+and caret well before the first token — the perceived wait is the model's.
 
 ## Clerk webhook — verified on the cloud deployment
 
