@@ -1,9 +1,12 @@
-import { app, BrowserWindow, shell } from "electron";
+import { app, BrowserWindow, globalShortcut, shell, type Tray } from "electron";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as auth from "./auth";
+import { currentConflicts, releaseHotkeys, type HotkeyAction } from "./hotkeys";
 import { handle, send } from "./ipc";
+import { startSync } from "./sync";
+import { createTray, show } from "./tray";
 import { createMainWindow, installSecurityPolicy } from "./window";
 
 const PROTOCOL = "orbit";
@@ -16,19 +19,24 @@ if (process.defaultApp && process.argv[1] !== undefined) {
   app.setAsDefaultProtocolClient(PROTOCOL);
 }
 
-// Task 18 proper (tray, hide-on-close) comes later; the lock lands now because
-// deep links on Windows/Linux arrive via `second-instance` and need it.
+// PRD §5 F11: single instance; a second launch focuses the first. Deep links
+// on Windows/Linux arrive through `second-instance` argv.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 }
 
 let mainWindow: BrowserWindow | null = null;
+// Held so the tray is never garbage-collected out of the menu bar.
+let tray: Tray | null = null;
 
-function focusMain(): void {
-  if (mainWindow === null) return;
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
+function window(): BrowserWindow {
+  if (mainWindow === null || mainWindow.isDestroyed()) {
+    mainWindow = createMainWindow(false);
+    mainWindow.on("closed", () => {
+      mainWindow = null;
+    });
+  }
+  return mainWindow;
 }
 
 function handleDeepLink(raw: string): void {
@@ -40,7 +48,7 @@ function handleDeepLink(raw: string): void {
   }
   if (url.protocol !== `${PROTOCOL}:`) return;
   if (url.host === "auth") void auth.handleCallback(url);
-  focusMain();
+  show(window());
 }
 
 app.on("open-url", (event, url) => {
@@ -50,7 +58,7 @@ app.on("open-url", (event, url) => {
 app.on("second-instance", (_event, argv) => {
   const link = argv.find((a) => a.startsWith(`${PROTOCOL}://`));
   if (link !== undefined) handleDeepLink(link);
-  focusMain();
+  else show(window());
 });
 
 /** A stable per-install id for the `devices` table (task 20). */
@@ -69,7 +77,19 @@ function platform(): "darwin" | "win32" | "linux" {
   return process.platform === "darwin" || process.platform === "win32" ? process.platform : "linux";
 }
 
-function registerIpc(): void {
+function onHotkey(action: HotkeyAction): void {
+  if (action === "toggleWindow") {
+    const win = window();
+    if (win.isVisible() && win.isFocused()) win.hide();
+    else show(win);
+    return;
+  }
+  // Capture (P2), voice (P3) and Quick Ask (P5) handlers plug in here; until
+  // then the renderer receives the event and decides what it can do with it.
+  send(window(), "hotkey", { action });
+}
+
+function registerIpc(id: string): void {
   handle("auth:status", async () => auth.getStatus());
   handle("auth:signIn", () => auth.signIn());
   handle("auth:signOut", () => auth.signOut());
@@ -77,11 +97,8 @@ function registerIpc(): void {
   handle("shell:openExternal", async (url) => {
     if (url.startsWith("https://")) await shell.openExternal(url);
   });
-  handle("app:info", async () => ({
-    version: app.getVersion(),
-    platform: platform(),
-    deviceId: await deviceId(),
-  }));
+  handle("app:info", async () => ({ version: app.getVersion(), platform: platform(), deviceId: id }));
+  handle("hotkeys:conflicts", async () => [...currentConflicts()]);
   auth.onStatusChange((status) => {
     if (mainWindow !== null) send(mainWindow, "auth:changed", status);
   });
@@ -90,17 +107,28 @@ function registerIpc(): void {
 void app.whenReady().then(async () => {
   installSecurityPolicy();
   await auth.load();
-  registerIpc();
-  mainWindow = createMainWindow();
+  const id = await deviceId();
+  registerIpc(id);
+
+  // PRD §5 F11 AC1: launched at login → resident in the tray, no window shown.
+  const startHidden = process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAsHidden;
+  mainWindow = createMainWindow(startHidden);
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
+  tray = createTray(() => mainWindow, auth.signOut);
+  startSync(id, onHotkey);
 
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) mainWindow = createMainWindow();
-  });
+  app.on("activate", () => show(window()));
+
+  // Dev only: lets `electron --inspect` sessions poke at window/hotkey state
+  // (ESM main has no `require` for the inspector to reach electron through).
+  if (!app.isPackaged) Object.assign(globalThis, { __orbit: { BrowserWindow, globalShortcut } });
 });
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+app.on("will-quit", () => {
+  releaseHotkeys();
+  tray?.destroy();
 });
+// Tray residency: closing every window does not quit on any platform.
+app.on("window-all-closed", () => undefined);

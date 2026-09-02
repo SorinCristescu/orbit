@@ -131,7 +131,9 @@ export default defineSchema({
     platform: v.string(),
     appVersion: v.string(),
     lastSeenAt: v.number(),
-  }).index("by_user", ["userId"]),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_device", ["userId", "deviceId"]),
 
   /**
    * PRD §6.3 steps 3–5. `desktopCodes` are single-use, PKCE-bound, and expire

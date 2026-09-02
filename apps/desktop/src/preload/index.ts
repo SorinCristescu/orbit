@@ -32,6 +32,10 @@ const orbit = {
   app: {
     info: () => invoke("app:info"),
   },
+  hotkeys: {
+    conflicts: () => invoke("hotkeys:conflicts"),
+    onAction: (cb: (payload: EventPayload<"hotkey">) => void) => on("hotkey", cb),
+  },
 };
 
 export type OrbitApi = typeof orbit;

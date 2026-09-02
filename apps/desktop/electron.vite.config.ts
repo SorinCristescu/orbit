@@ -5,7 +5,9 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    // Workspace packages ship TypeScript source; Node cannot import them at
+    // runtime, so they are bundled while real npm deps stay external.
+    plugins: [externalizeDepsPlugin({ exclude: ["@orbit/backend", "@orbit/ui"] })],
     resolve: { alias: { "@shared": resolve("src/shared") } },
   },
   preload: {

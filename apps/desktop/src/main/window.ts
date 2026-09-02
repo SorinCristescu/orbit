@@ -41,7 +41,12 @@ export function installSecurityPolicy(): void {
   });
 }
 
-export function createMainWindow(): BrowserWindow {
+let quitting = false;
+app.on("before-quit", () => {
+  quitting = true;
+});
+
+export function createMainWindow(startHidden: boolean): BrowserWindow {
   const win = new BrowserWindow({
     width: 1100,
     height: 760,
@@ -60,7 +65,14 @@ export function createMainWindow(): BrowserWindow {
     },
   });
 
-  win.once("ready-to-show", () => win.show());
+  if (!startHidden) win.once("ready-to-show", () => win.show());
+
+  // PRD §5 F11: closing hides; quitting is explicit (tray or ⌘Q).
+  win.on("close", (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    win.hide();
+  });
 
   // PRD §6.2: nothing navigates away, nothing opens a child window. External
   // links go to the system browser after an https allowlist.

@@ -24,6 +24,13 @@ export const appInfo = z.object({
 });
 export type AppInfo = z.infer<typeof appInfo>;
 
+export const hotkeyConflict = z.object({
+  action: z.string(),
+  accelerator: z.string(),
+  reason: z.string(),
+});
+export type HotkeyConflict = z.infer<typeof hotkeyConflict>;
+
 /** Renderer → main, request/response. */
 export const channels = {
   "auth:status": { args: z.tuple([]), result: authStatus },
@@ -33,6 +40,7 @@ export const channels = {
   "auth:token": { args: z.tuple([z.object({ forceRefresh: z.boolean() })]), result: z.string().nullable() },
   "shell:openExternal": { args: z.tuple([z.string().url()]), result: z.void() },
   "app:info": { args: z.tuple([]), result: appInfo },
+  "hotkeys:conflicts": { args: z.tuple([]), result: z.array(hotkeyConflict) },
 } as const satisfies Record<string, { args: z.ZodTuple<z.ZodType[]>; result: z.ZodType }>;
 
 export type Channel = keyof typeof channels;
@@ -42,6 +50,8 @@ export type ChannelResult<C extends Channel> = z.infer<(typeof channels)[C]["res
 /** Main → renderer, fire-and-forget. */
 export const events = {
   "auth:changed": authStatus,
+  /** A global hotkey fired; main handles toggleWindow itself, the rest is the renderer's. */
+  "hotkey": z.object({ action: z.string() }),
 } as const satisfies Record<string, z.ZodType>;
 
 export type Event = keyof typeof events;
