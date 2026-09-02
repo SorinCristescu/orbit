@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSystem, toAnthropicMessages } from "../assemble.js";
+import { buildSystem, SCREENSHOT_DIRECTIVE, toAnthropicMessages } from "../assemble.js";
 
 const persona = { userName: "Sorin", todayIso: "2026-08-23", platformNote: undefined };
 
@@ -96,7 +96,30 @@ describe("toAnthropicMessages", () => {
       undefined,
     );
     expect(out[0]?.content).toEqual([
+      { type: "text", text: SCREENSHOT_DIRECTIVE },
       { type: "image", source: { type: "url", url: "https://x/y.webp" } },
     ]);
+  });
+
+  it("PRD F5: the directive precedes the user's own caption and never touches assistant turns", () => {
+    const out = toAnthropicMessages(
+      [
+        {
+          role: "user",
+          blocks: [
+            { type: "image", imageUrl: "https://x/y.webp", mimeType: "image/webp" },
+            { type: "text", text: "in Romanian please" },
+          ],
+        },
+        { role: "assistant", blocks: [{ type: "text", text: "Sigur." }] },
+      ],
+      undefined,
+    );
+    expect(out[0]?.content).toMatchObject([
+      { type: "text", text: SCREENSHOT_DIRECTIVE },
+      { type: "image" },
+      { type: "text", text: "in Romanian please" },
+    ]);
+    expect(out[1]?.content).toEqual([{ type: "text", text: "Sigur." }]);
   });
 });

@@ -1,0 +1,52 @@
+"use client";
+
+import { useCallback } from "react";
+import { useMutation } from "convex/react";
+import { api } from "@orbit/backend/api";
+import type { Id } from "@orbit/backend/dataModel";
+import type { CapturedImage } from "../platform/types";
+
+export interface ImageBlock {
+  readonly type: "image";
+  readonly storageId: Id<"_storage">;
+  readonly mimeType: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+const WEBP_QUALITY = 0.82;
+
+/**
+ * PRD §5 F4 pipeline tail: WebP q82 → Convex storage → image block. The
+ * shell hands over raw pixels (PNG from Electron, whose NativeImage has no
+ * WebP encoder); the browser's own canvas encoder does the transcode so no
+ * shell needs a native image library.
+ */
+async function toWebp(image: CapturedImage): Promise<Blob> {
+  const source = new Blob([image.bytes as BlobPart], { type: image.mimeType });
+  if (typeof OffscreenCanvas === "undefined") return source;
+  const bitmap = await createImageBitmap(source);
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return await canvas.convertToBlob({ type: "image/webp", quality: WEBP_QUALITY });
+}
+
+export function useImageUpload() {
+  const generateUploadUrl = useMutation(api.files.generateUploadUrl);
+
+  return useCallback(
+    async (image: CapturedImage): Promise<ImageBlock> => {
+      const [blob, uploadUrl] = await Promise.all([toWebp(image), generateUploadUrl({})]);
+      const res = await fetch(uploadUrl, {
+        method: "POST",
+        headers: { "Content-Type": blob.type },
+        body: blob,
+      });
+      if (!res.ok) throw new Error(`Upload failed (${res.status}).`);
+      const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
+      return { type: "image", storageId, mimeType: blob.type, width: image.width, height: image.height };
+    },
+    [generateUploadUrl],
+  );
+}

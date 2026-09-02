@@ -31,6 +31,34 @@ export const hotkeyConflict = z.object({
 });
 export type HotkeyConflict = z.infer<typeof hotkeyConflict>;
 
+export const capturedImage = z.object({
+  bytes: z.instanceof(Uint8Array),
+  mimeType: z.string(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+});
+export type CapturedImage = z.infer<typeof capturedImage>;
+
+const rect = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() });
+export type Rect = z.infer<typeof rect>;
+
+/** What the capture overlay needs to draw itself. Coordinates are DIP. */
+export const overlayInfo = z.object({
+  mode: z.enum(["region", "window"]),
+  /** Overlay window origin, so page coords + origin = screen DIP coords. */
+  origin: z.object({ x: z.number(), y: z.number() }),
+  displays: z.array(z.object({ id: z.number(), bounds: rect, scaleFactor: z.number() })),
+  sources: z.array(z.object({ id: z.string(), name: z.string(), thumbnail: z.string() })),
+});
+export type OverlayInfo = z.infer<typeof overlayInfo>;
+
+export const overlayResult = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("region"), displayId: z.number(), rect }),
+  z.object({ kind: z.literal("window"), sourceId: z.string() }),
+  z.object({ kind: z.literal("cancel") }),
+]);
+export type OverlayResult = z.infer<typeof overlayResult>;
+
 /** Renderer → main, request/response. */
 export const channels = {
   "auth:status": { args: z.tuple([]), result: authStatus },
@@ -41,6 +69,11 @@ export const channels = {
   "shell:openExternal": { args: z.tuple([z.string().url()]), result: z.void() },
   "app:info": { args: z.tuple([]), result: appInfo },
   "hotkeys:conflicts": { args: z.tuple([]), result: z.array(hotkeyConflict) },
+  "capture:region": { args: z.tuple([]), result: capturedImage.nullable() },
+  "capture:fullScreen": { args: z.tuple([]), result: capturedImage.nullable() },
+  "capture:window": { args: z.tuple([]), result: capturedImage.nullable() },
+  "overlay:info": { args: z.tuple([]), result: overlayInfo },
+  "overlay:done": { args: z.tuple([overlayResult]), result: z.void() },
 } as const satisfies Record<string, { args: z.ZodTuple<z.ZodType[]>; result: z.ZodType }>;
 
 export type Channel = keyof typeof channels;
@@ -52,6 +85,8 @@ export const events = {
   "auth:changed": authStatus,
   /** A global hotkey fired; main handles toggleWindow itself, the rest is the renderer's. */
   "hotkey": z.object({ action: z.string() }),
+  /** A hotkey-initiated capture finished (PRD §5 F4); captureOnly is the ⌥ variant (F5 AC4). */
+  "capture:result": capturedImage.extend({ captureOnly: z.boolean() }),
 } as const satisfies Record<string, z.ZodType>;
 
 export type Event = keyof typeof events;

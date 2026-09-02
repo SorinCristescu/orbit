@@ -18,6 +18,14 @@ export default defineConfig({
   },
   renderer: {
     plugins: [react(), tailwindcss()],
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve("src/renderer/index.html"),
+          overlay: resolve("src/renderer/overlay.html"),
+        },
+      },
+    },
     resolve: { alias: { "@shared": resolve("src/shared") } },
   },
 });

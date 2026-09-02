@@ -1,6 +1,12 @@
 export { AppShell } from "./AppShell";
 export { OrbitProvider, usePlatform, useOrbitConfig, WEB_PLATFORM } from "./platform/context";
-export type { OrbitConfig, PlatformCapabilities, CaptureApi, MicApi } from "./platform/types";
+export type {
+  OrbitConfig,
+  PlatformCapabilities,
+  CaptureApi,
+  CapturedImage,
+  MicApi,
+} from "./platform/types";
 export { Button } from "./components/ui/Button";
 export { EmptyState } from "./state/EmptyState";
 export { ErrorState } from "./state/ErrorState";

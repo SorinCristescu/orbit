@@ -8,7 +8,7 @@ import { cn } from "./lib/cn";
 import { Button } from "./components/ui/Button";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/Dialog";
 import { TooltipProvider } from "./components/ui/Tooltip";
-import { Composer } from "./chat/Composer";
+import { Composer, type PendingImage } from "./chat/Composer";
 import { MessageList } from "./chat/MessageList";
 import { ThreadEmptyState } from "./chat/ThreadEmptyState";
 import { CommandPalette } from "./palette/CommandPalette";
@@ -17,6 +17,7 @@ import { Sidebar } from "./sidebar/Sidebar";
 import { ErrorState } from "./state/ErrorState";
 import { Spinner } from "./state/Spinner";
 import { useHotkey, MOD_LABEL } from "./hooks/useHotkey";
+import { useImageUpload, type ImageBlock } from "./hooks/useImageUpload";
 import { useMessages, useMessageActions } from "./hooks/useMessages";
 import { useSendMessage } from "./hooks/useSendMessage";
 import {
@@ -29,6 +30,8 @@ import {
 } from "./hooks/useThreads";
 import { useCurrentUser, useUpdatePreferences } from "./hooks/useUser";
 import { MODELS } from "./chat/ModelPicker";
+import { usePlatform } from "./platform/context";
+import type { CapturedImage } from "./platform/types";
 
 export function AppShell({
   threadId,
@@ -43,6 +46,8 @@ export function AppShell({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [pendingText, setPendingText] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<readonly (PendingImage & { block: ImageBlock })[]>([]);
+  const [captureError, setCaptureError] = useState<string | null>(null);
 
   const user = useCurrentUser();
   const updatePreferences = useUpdatePreferences();
@@ -55,6 +60,8 @@ export function AppShell({
   const messages = useMessages(threadId);
   const { stop } = useMessageActions();
   const stream = useSendMessage();
+  const upload = useImageUpload();
+  const platform = usePlatform();
 
   const model: ModelId = thread?.model ?? user?.preferences.defaultModel ?? "claude-sonnet-5";
 
@@ -65,16 +72,64 @@ export function AppShell({
   }, [threadActions, onNavigate]);
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, images: readonly ImageBlock[] = [], source?: "screenshot") => {
       let target = threadId;
       if (target === null) {
         target = await threadActions.create({});
         onNavigate(target);
       }
-      await stream.send({ threadId: target, text });
+      await stream.send({ threadId: target, text, images, ...(source === undefined ? {} : { source }) });
     },
     [threadId, threadActions, onNavigate, stream],
   );
+
+  const sendComposer = useCallback(
+    async (text: string) => {
+      const blocks = attachments.map((a) => a.block);
+      for (const a of attachments) URL.revokeObjectURL(a.previewUrl);
+      setAttachments([]);
+      await send(text, blocks, blocks.length > 0 ? "screenshot" : undefined);
+    },
+    [attachments, send],
+  );
+
+  /**
+   * PRD §5 F4/F5: a capture either goes straight to the model (hotkey) or
+   * waits in the composer for context (⌥-held hotkey, or the camera button).
+   */
+  const ingestCapture = useCallback(
+    async (image: CapturedImage, captureOnly: boolean) => {
+      setCaptureError(null);
+      try {
+        const block = await upload(image);
+        if (captureOnly) {
+          const previewUrl = URL.createObjectURL(new Blob([image.bytes as BlobPart], { type: image.mimeType }));
+          setAttachments((list) => [
+            ...list,
+            { id: block.storageId, previewUrl, width: block.width, height: block.height, block },
+          ]);
+        } else {
+          await send("", [block], "screenshot");
+        }
+      } catch (error) {
+        setCaptureError(error instanceof Error ? error.message : "Could not upload the screenshot.");
+      }
+    },
+    [upload, send],
+  );
+
+  const capture = useCallback(
+    async (kind: "region" | "fullScreen" | "window", captureOnly: boolean) => {
+      const image = await platform.capture?.[kind]();
+      if (image !== null && image !== undefined) await ingestCapture(image, captureOnly);
+    },
+    [platform, ingestCapture],
+  );
+
+  useEffect(() => {
+    if (platform.capture === null) return;
+    return platform.capture.onHotkeyCapture((image, { captureOnly }) => void ingestCapture(image, captureOnly));
+  }, [platform, ingestCapture]);
 
   // PRD §6.1 in-window keymap. Global hotkeys need the desktop shell.
   useHotkey({ key: "k", mod: true }, () => setPaletteOpen((o) => !o));
@@ -228,6 +283,12 @@ export function AppShell({
             />
           )}
 
+          {captureError !== null && (
+            <div className="mx-auto w-full max-w-(--container-content) px-4 pb-2 sm:px-6">
+              <ErrorState message={captureError} onRetry={() => setCaptureError(null)} retryLabel="Dismiss" />
+            </div>
+          )}
+
           {stream.error !== null && (
             <div className="mx-auto w-full max-w-(--container-content) px-4 pb-2 sm:px-6">
               <ErrorState
@@ -250,7 +311,16 @@ export function AppShell({
             skills={[]}
             onRemoveSkill={() => undefined}
             onClearSkills={() => undefined}
-            onSend={(text) => void send(text)}
+            attachments={attachments}
+            onRemoveAttachment={(id) =>
+              setAttachments((list) => {
+                const gone = list.find((a) => a.id === id);
+                if (gone !== undefined) URL.revokeObjectURL(gone.previewUrl);
+                return list.filter((a) => a.id !== id);
+              })
+            }
+            onCapture={() => void capture("region", true)}
+            onSend={(text) => void sendComposer(text)}
             onStop={() => {
               stream.cancel();
               if (stream.streamingMessageId !== null)

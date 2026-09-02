@@ -10,11 +10,13 @@ export function ErrorState({
   title = "Something went wrong",
   message,
   onRetry,
+  retryLabel = "Try again",
   className,
 }: {
   title?: string;
   message: string;
   onRetry: () => void;
+  retryLabel?: string;
   className?: string;
 }) {
   return (
@@ -38,7 +40,7 @@ export function ErrorState({
         className="border-border-strong hover:bg-hover ml-6.5 inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm transition-colors duration-(--duration-fast) ease-(--ease-orbit)"
       >
         <RotateCw className="size-3.5" aria-hidden />
-        Try again
+        {retryLabel}
       </button>
     </div>
   );

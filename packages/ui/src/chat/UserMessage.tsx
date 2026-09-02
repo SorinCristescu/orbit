@@ -2,6 +2,7 @@ import { Camera, Keyboard, Mic, Smartphone } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Message } from "../hooks/useMessages";
 import { messageText } from "../hooks/useMessages";
+import { ImageThumb } from "./ImageThumb";
 
 const SOURCE_ICON: Record<Message["source"], ReactNode> = {
   keyboard: <Keyboard className="size-3" />,
@@ -24,15 +25,16 @@ export function UserMessage({ message }: { message: Message }) {
     <div className="flex flex-col items-end gap-1.5 py-3">
       {images.length > 0 && (
         <div className="flex max-w-[85%] flex-wrap justify-end gap-2">
-          {images.map((block, i) => (
-            <div
-              key={i}
-              className="border-border bg-bubble text-fg-muted flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs"
-            >
-              <Camera className="size-3.5" />
-              {block.type === "image" ? `${block.width}×${block.height}` : ""}
-            </div>
-          ))}
+          {images.map((block, i) =>
+            block.type === "image" ? (
+              <ImageThumb
+                key={i}
+                storageId={block.storageId}
+                width={block.width}
+                height={block.height}
+              />
+            ) : null,
+          )}
         </div>
       )}
       {text.length > 0 && (

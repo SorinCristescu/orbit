@@ -6,10 +6,26 @@ import type { ModelId } from "@orbit/backend/models";
  * imports electron — this context is the seam, and it is what keeps the Tauri
  * escape hatch in PRD §0.1 a contained rewrite rather than an aspiration.
  */
+/** Raw pixels from the shell, already downscaled (PRD §5 F4: long edge ≤ 1568). */
+export interface CapturedImage {
+  readonly bytes: Uint8Array;
+  readonly mimeType: string;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface CaptureApi {
-  readonly region: () => Promise<void>;
-  readonly fullScreen: () => Promise<void>;
-  readonly window: () => Promise<void>;
+  /** Each resolves null when the user cancels or the OS denies capture. */
+  readonly region: () => Promise<CapturedImage | null>;
+  readonly fullScreen: () => Promise<CapturedImage | null>;
+  readonly window: () => Promise<CapturedImage | null>;
+  /**
+   * Captures that started from a global hotkey (PRD §5 F4) arrive here.
+   * `captureOnly` is the ⌥-held variant (F5 AC4): attach, do not send.
+   */
+  readonly onHotkeyCapture: (
+    cb: (image: CapturedImage, options: { captureOnly: boolean }) => void,
+  ) => () => void;
 }
 
 export interface MicApi {

@@ -11,8 +11,11 @@ import type { HotkeyConflict } from "@shared/ipc";
  */
 
 export type HotkeyAction = keyof typeof DEFAULT_HOTKEYS;
+/** PRD §5 F5 AC4: the same chord with ⌥ held means "capture only, don't send". */
+export type HotkeyHandler = (action: HotkeyAction, options: { captureOnly: boolean }) => void;
 
 const ACTIONS = Object.keys(DEFAULT_HOTKEYS) as HotkeyAction[];
+const CAPTURE_ACTIONS = new Set<HotkeyAction>(["captureRegion", "captureScreen", "captureWindow"]);
 
 let conflicts: HotkeyConflict[] = [];
 
@@ -22,7 +25,7 @@ export function currentConflicts(): readonly HotkeyConflict[] {
 
 function register(
   keymap: Readonly<Record<string, string>>,
-  onAction: (action: HotkeyAction) => void,
+  onAction: HotkeyHandler,
 ): { registered: number; conflicts: HotkeyConflict[] } {
   globalShortcut.unregisterAll();
   const found: HotkeyConflict[] = [];
@@ -44,7 +47,15 @@ function register(
 
     let ok = false;
     try {
-      ok = globalShortcut.register(accelerator, () => onAction(action));
+      ok = globalShortcut.register(accelerator, () => onAction(action, { captureOnly: false }));
+      // Best effort: the ⌥ variant is a convenience, so its failure is logged
+      // with the others but never blocks the primary binding.
+      if (ok && CAPTURE_ACTIONS.has(action) && !accelerator.includes("Alt")) {
+        const alt = `${accelerator}+Alt`;
+        if (!globalShortcut.isRegistered(alt) && !globalShortcut.register(alt, () => onAction(action, { captureOnly: true }))) {
+          found.push({ action: `${action} (capture only)`, accelerator: alt, reason: "taken by another application" });
+        }
+      }
     } catch (error) {
       // Electron throws on an accelerator it cannot parse at all.
       found.push({ action, accelerator, reason: error instanceof Error ? error.message : "invalid" });
@@ -71,7 +82,7 @@ function isDeliberateOverload(a: HotkeyAction, b: HotkeyAction): boolean {
  */
 export function applyHotkeys(
   keymap: Readonly<Record<string, string>>,
-  onAction: (action: HotkeyAction) => void,
+  onAction: HotkeyHandler,
 ): readonly HotkeyConflict[] {
   let result = register(keymap, onAction);
   if (result.registered === 0 && keymap !== DEFAULT_HOTKEYS) {

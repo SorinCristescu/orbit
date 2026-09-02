@@ -4,7 +4,7 @@ import { ConvexClient } from "convex/browser";
 import { api } from "@orbit/backend/api";
 import { DEFAULT_HOTKEYS } from "@orbit/backend/defaults";
 import * as auth from "./auth";
-import { applyHotkeys, type HotkeyAction } from "./hotkeys";
+import { applyHotkeys, type HotkeyHandler } from "./hotkeys";
 
 /**
  * Main's own reactive Convex client. Two consumers today: the hotkey keymap
@@ -15,7 +15,7 @@ import { applyHotkeys, type HotkeyAction } from "./hotkeys";
 
 const HEARTBEAT_MS = 60_000;
 
-export function startSync(deviceId: string, onAction: (action: HotkeyAction) => void): void {
+export function startSync(deviceId: string, onAction: HotkeyHandler): void {
   const client = new ConvexClient(import.meta.env.MAIN_VITE_CONVEX_URL);
   client.setAuth(({ forceRefreshToken }) => auth.getToken(forceRefreshToken));
 

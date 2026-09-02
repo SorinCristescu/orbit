@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Orbit capture</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+      body { font: 13px/1.4 -apple-system, system-ui, sans-serif; color: #fff; }
+      #region { position: fixed; inset: 0; cursor: crosshair; background: rgba(0, 0, 0, 0.18); }
+      #sel { position: absolute; border: 1px solid #fff; outline: 1px solid rgba(0,0,0,.6); box-shadow: 0 0 0 100000px rgba(0, 0, 0, 0.35); display: none; }
+      #sel[data-live] { display: block; }
+      #label { position: absolute; top: 100%; left: 0; margin-top: 6px; padding: 2px 6px; border-radius: 4px; background: rgba(0,0,0,.75); white-space: nowrap; font-variant-numeric: tabular-nums; }
+      #hint { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 8px; background: rgba(0,0,0,.7); }
+      #picker { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.45); }
+      #picker[data-live] { display: flex; }
+      #list { width: min(680px, 90vw); max-height: 70vh; overflow: auto; border-radius: 12px; background: rgba(28,28,30,.96); padding: 6px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+      .item { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 8px; cursor: default; }
+      .item[aria-selected="true"] { background: #2f6feb; }
+      .item img { width: 96px; height: 60px; object-fit: contain; background: #000; border-radius: 4px; }
+      .item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <div id="region"><div id="sel"><div id="label"></div></div></div>
+    <div id="picker" role="listbox" aria-label="Windows"><div id="list"></div></div>
+    <div id="hint"></div>
+    <script type="module" src="./src/overlay.ts"></script>
+  </body>
+</html>

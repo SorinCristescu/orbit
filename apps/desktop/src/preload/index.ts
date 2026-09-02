@@ -1,5 +1,12 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { Channel, ChannelArgs, ChannelResult, Event, EventPayload } from "@shared/ipc";
+import type {
+  Channel,
+  ChannelArgs,
+  ChannelResult,
+  Event,
+  EventPayload,
+  OverlayResult,
+} from "@shared/ipc";
 
 /**
  * PRD §6.2: explicit named methods, no generic `invoke(channel, args)`.
@@ -35,6 +42,17 @@ const orbit = {
   hotkeys: {
     conflicts: () => invoke("hotkeys:conflicts"),
     onAction: (cb: (payload: EventPayload<"hotkey">) => void) => on("hotkey", cb),
+  },
+  capture: {
+    region: () => invoke("capture:region"),
+    fullScreen: () => invoke("capture:fullScreen"),
+    window: () => invoke("capture:window"),
+    onResult: (cb: (payload: EventPayload<"capture:result">) => void) => on("capture:result", cb),
+  },
+  /** Used only by the capture overlay page. */
+  overlay: {
+    info: () => invoke("overlay:info"),
+    done: (result: OverlayResult) => invoke("overlay:done", result),
   },
 };
 

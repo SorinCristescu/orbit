@@ -121,6 +121,11 @@ export function toAnthropicMessages(
 
   for (const message of stored) {
     const content: Anthropic.ContentBlockParam[] = [];
+    // PRD §5 F5: a user turn carrying an image is an instruction to solve,
+    // not to describe — whether or not the user typed anything alongside it.
+    if (message.role === "user" && message.blocks.some((b) => b.type === "image")) {
+      content.push({ type: "text", text: SCREENSHOT_DIRECTIVE });
+    }
     for (const block of message.blocks) {
       if (block.type === "text" && block.text !== undefined && block.text.length > 0) {
         content.push({ type: "text", text: block.text });

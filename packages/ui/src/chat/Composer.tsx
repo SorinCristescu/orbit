@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Camera, Mic, Paperclip, Square } from "lucide-react";
+import { ArrowUp, Camera, Mic, Paperclip, Square, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ModelId } from "@orbit/backend/models";
 import { cn } from "../lib/cn";
@@ -14,6 +14,14 @@ import { SkillChips, type ActiveSkill } from "./SkillChips";
 
 const MAX_HEIGHT_PX = 320;
 
+/** An uploaded image waiting in the composer (PRD §5 F5 AC4: capture-only). */
+export interface PendingImage {
+  readonly id: string;
+  readonly previewUrl: string;
+  readonly width: number;
+  readonly height: number;
+}
+
 export function Composer({
   model,
   onModelChange,
@@ -22,12 +30,19 @@ export function Composer({
   skills,
   onRemoveSkill,
   onClearSkills,
+  attachments,
+  onRemoveAttachment,
+  onCapture,
   onSend,
   onStop,
   isStreaming,
   disabled,
   autoFocus,
 }: {
+  attachments: readonly PendingImage[];
+  onRemoveAttachment: (id: string) => void;
+  /** Camera button: attach, let the user add context, then send. */
+  onCapture: () => void;
   model: ModelId;
   onModelChange: (model: ModelId) => void;
   reasoning: { thinking: Thinking; effort: Effort; isDefault: boolean } | null;
@@ -55,9 +70,11 @@ export function Composer({
 
   useEffect(resize, [value, resize]);
 
+  const canSend = (value.trim().length > 0 || attachments.length > 0) && disabled !== true;
+
   const submit = () => {
     const text = value.trim();
-    if (text.length === 0 || disabled === true) return;
+    if (!canSend) return;
     setValue("");
     onSend(text);
     requestAnimationFrame(resize);
@@ -74,6 +91,29 @@ export function Composer({
             "focus-within:border-border-strong focus-within:ring-2 focus-within:ring-(--ring)",
           )}
         >
+          {attachments.length > 0 && (
+            <div className="flex flex-wrap gap-2 px-3 pt-3">
+              {attachments.map((a) => (
+                <div key={a.id} className="group relative">
+                  <img
+                    src={a.previewUrl}
+                    alt={`Attached screenshot ${a.width}×${a.height}`}
+                    className="border-border h-20 w-auto rounded-lg border object-cover"
+                  />
+                  <Button
+                    variant="outline"
+                    size="iconSm"
+                    aria-label="Remove attachment"
+                    className="bg-raised absolute -top-2 -right-2 size-6 rounded-full"
+                    onClick={() => onRemoveAttachment(a.id)}
+                  >
+                    <X className="size-3" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <textarea
             ref={textareaRef}
             value={value}
@@ -116,7 +156,7 @@ export function Composer({
                   variant="ghost"
                   size="iconSm"
                   aria-label="Capture region"
-                  onClick={() => void platform.capture?.region()}
+                  onClick={onCapture}
                 >
                   <Camera />
                 </Button>
@@ -158,7 +198,7 @@ export function Composer({
                   variant="primary"
                   size="iconSm"
                   aria-label="Send message"
-                  disabled={value.trim().length === 0 || disabled === true}
+                  disabled={!canSend}
                   onClick={submit}
                 >
                   <ArrowUp />

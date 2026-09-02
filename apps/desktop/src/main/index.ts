@@ -1,8 +1,9 @@
-import { app, BrowserWindow, globalShortcut, shell, type Tray } from "electron";
+import { app, BrowserWindow, desktopCapturer, globalShortcut, screen, shell, systemPreferences, type Tray } from "electron";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as auth from "./auth";
+import * as capture from "./capture";
 import { currentConflicts, releaseHotkeys, type HotkeyAction } from "./hotkeys";
 import { handle, send } from "./ipc";
 import { startSync } from "./sync";
@@ -77,15 +78,33 @@ function platform(): "darwin" | "win32" | "linux" {
   return process.platform === "darwin" || process.platform === "win32" ? process.platform : "linux";
 }
 
-function onHotkey(action: HotkeyAction): void {
+const CAPTURE: Partial<Record<HotkeyAction, () => Promise<capture.Result>>> = {
+  captureRegion: capture.captureRegion,
+  captureScreen: capture.captureFullScreen,
+  captureWindow: capture.captureWindow,
+};
+
+function onHotkey(action: HotkeyAction, { captureOnly }: { captureOnly: boolean }): void {
   if (action === "toggleWindow") {
     const win = window();
     if (win.isVisible() && win.isFocused()) win.hide();
     else show(win);
     return;
   }
-  // Capture (P2), voice (P3) and Quick Ask (P5) handlers plug in here; until
-  // then the renderer receives the event and decides what it can do with it.
+  const grab = CAPTURE[action];
+  if (grab !== undefined) {
+    // PRD §5 F4/F5: the renderer owns encode → upload → send, so a capture
+    // from a hidden window still lands in the thread. Show it so the answer
+    // is visible when it streams.
+    void grab().then((image) => {
+      if (image === null) return;
+      const win = window();
+      show(win);
+      send(win, "capture:result", { ...image, captureOnly });
+    });
+    return;
+  }
+  // Voice (P3) and Quick Ask (P5) plug in here.
   send(window(), "hotkey", { action });
 }
 
@@ -99,6 +118,15 @@ function registerIpc(id: string): void {
   });
   handle("app:info", async () => ({ version: app.getVersion(), platform: platform(), deviceId: id }));
   handle("hotkeys:conflicts", async () => [...currentConflicts()]);
+  handle("capture:region", capture.captureRegion);
+  handle("capture:fullScreen", capture.captureFullScreen);
+  handle("capture:window", capture.captureWindow);
+  handle("overlay:info", async () => {
+    const info = capture.overlayInfo();
+    if (info === null) throw new Error("no capture in progress");
+    return info;
+  });
+  handle("overlay:done", async (result) => capture.overlayDone(result));
   auth.onStatusChange((status) => {
     if (mainWindow !== null) send(mainWindow, "auth:changed", status);
   });
@@ -123,7 +151,9 @@ void app.whenReady().then(async () => {
 
   // Dev only: lets `electron --inspect` sessions poke at window/hotkey state
   // (ESM main has no `require` for the inspector to reach electron through).
-  if (!app.isPackaged) Object.assign(globalThis, { __orbit: { BrowserWindow, globalShortcut } });
+  if (!app.isPackaged) Object.assign(globalThis, {
+      __orbit: { BrowserWindow, globalShortcut, capture, desktopCapturer, screen, systemPreferences },
+    });
 });
 
 app.on("will-quit", () => {

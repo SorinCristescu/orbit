@@ -4,11 +4,14 @@ import { useCallback, useRef, useState } from "react";
 import type { Id } from "@orbit/backend/dataModel";
 import type { ModelId } from "@orbit/backend/models";
 import { useOrbitConfig } from "../platform/context";
+import type { ImageBlock } from "./useImageUpload";
 import { useMessageActions } from "./useMessages";
 
 export interface SendOptions {
   readonly threadId: Id<"threads">;
   readonly text: string;
+  /** Already uploaded (see useImageUpload). A message may be images alone. */
+  readonly images?: readonly ImageBlock[];
   readonly source?: "keyboard" | "voice" | "screenshot" | "mobile";
   readonly modelOverride?: ModelId;
 }
@@ -45,12 +48,16 @@ export function useSendMessage() {
   const abortRef = useRef<AbortController | null>(null);
 
   const send = useCallback(
-    async ({ threadId, text, source = "keyboard", modelOverride }: SendOptions) => {
+    async ({ threadId, text, images = [], source = "keyboard", modelOverride }: SendOptions) => {
       const trimmed = text.trim();
-      if (trimmed.length === 0) return;
+      if (trimmed.length === 0 && images.length === 0) return;
 
       setState({ ...IDLE, isStreaming: true });
-      await append({ threadId, content: [{ type: "text", text: trimmed }], source });
+      await append({
+        threadId,
+        content: [...images, ...(trimmed.length > 0 ? [{ type: "text" as const, text: trimmed }] : [])],
+        source,
+      });
 
       const token = await config.getAuthToken();
       if (token === null) {
