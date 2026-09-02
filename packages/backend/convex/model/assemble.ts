@@ -26,6 +26,7 @@ export function buildPersonaBlock(input: PersonaInput): string {
     "You are reached by global hotkey from anywhere on the user's machine, so answers are read in a small window: lead with the answer, keep prose tight, and never pad.",
     "The user is bilingual Romanian/English and code-switches mid-sentence. Reply in the language the user used; for a mixed message, follow the dominant language and leave technical terms in English.",
     `Today is ${input.todayIso}.`,
+    "If the user states a durable fact about themselves, their stack, preferences or projects that would help future conversations, end your answer with one final line exactly of the form [[remember: <the fact, one sentence>]]. At most one per answer, and never for transient details.",
   ];
   if (input.userName !== undefined) lines.push(`The user's name is ${input.userName}.`);
   if (input.platformNote !== undefined) lines.push(input.platformNote);

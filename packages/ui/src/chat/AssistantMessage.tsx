@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronRight, Copy, RotateCw, Sparkles, Volume2 } from "lucide-react";
+import { Brain, Check, ChevronRight, Copy, RotateCw, Sparkles, Volume2, X } from "lucide-react";
 import { useState } from "react";
 import { cn } from "../lib/cn";
 import type { Message } from "../hooks/useMessages";
@@ -29,12 +29,16 @@ export function AssistantMessage({
   liveThinking,
   onRetry,
   onSpeak,
+  onAcceptMemory,
+  onDismissMemory,
 }: {
   message: Message;
   liveText?: string;
   liveThinking?: string;
   onRetry?: () => void;
   onSpeak?: (text: string) => void;
+  onAcceptMemory?: (message: Message) => void;
+  onDismissMemory?: (message: Message) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [thinkingOpen, setThinkingOpen] = useState(false);
@@ -108,6 +112,23 @@ export function AssistantMessage({
         <p className="text-fg-subtle mt-1 text-xs italic">
           {message.stopReason === "stopped_by_user" ? "Stopped by you" : "Answer was interrupted"}
         </p>
+      )}
+
+      {/* PRD §5 F3 AC2: a proposal is inert until the user accepts it (⌥↵). */}
+      {message.proposedMemory !== undefined && onAcceptMemory !== undefined && (
+        <div className="border-border bg-raised mt-2 flex items-start gap-2.5 rounded-lg border px-3 py-2 text-sm">
+          <Brain className="text-accent mt-0.5 size-4 shrink-0" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className="text-fg-subtle text-xs">Remember this?</p>
+            <p className="text-fg">{message.proposedMemory}</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => onAcceptMemory(message)}>
+            Remember <kbd className="ml-1">⌥↵</kbd>
+          </Button>
+          <Button variant="ghost" size="iconSm" aria-label="Dismiss" onClick={() => onDismissMemory?.(message)}>
+            <X />
+          </Button>
+        </div>
       )}
 
       {!isStreaming && text.length > 0 && (

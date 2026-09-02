@@ -289,6 +289,41 @@ export const setTitle = internalMutation({
   },
 });
 
+export const getInternal = internalQuery({
+  args: { threadId: v.id("threads") },
+  returns: v.union(
+    v.object({
+      activeSkillIds: v.array(v.id("skills")),
+      summary: v.optional(v.string()),
+      summarizedThroughMs: v.optional(v.number()),
+    }),
+    v.null(),
+  ),
+  handler: async (ctx, { threadId }) => {
+    const t = await ctx.db.get(threadId);
+    if (t === null) return null;
+    return {
+      activeSkillIds: t.activeSkillIds,
+      ...(t.summary === undefined ? {} : { summary: t.summary }),
+      ...(t.summarizedThroughMs === undefined ? {} : { summarizedThroughMs: t.summarizedThroughMs }),
+    };
+  },
+});
+
+/** Auto-activation appends; manual chips stay in their activation order. */
+export const addActiveSkills = internalMutation({
+  args: { threadId: v.id("threads"), skillIds: v.array(v.id("skills")) },
+  returns: v.null(),
+  handler: async (ctx, { threadId, skillIds }) => {
+    const thread = await ctx.db.get(threadId);
+    if (thread === null) return null;
+    const merged = [...thread.activeSkillIds];
+    for (const id of skillIds) if (!merged.includes(id)) merged.push(id);
+    await ctx.db.patch(threadId, { activeSkillIds: merged });
+    return null;
+  },
+});
+
 export const setSummary = internalMutation({
   args: { threadId: v.id("threads"), summary: v.string(), throughMs: v.number() },
   returns: v.null(),

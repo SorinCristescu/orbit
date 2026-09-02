@@ -93,6 +93,8 @@ export default defineSchema({
     transcriptConfidence: v.optional(v.number()),
     detectedLanguage: v.optional(v.string()),
     stopReason: v.optional(v.string()),
+    // PRD §5 F3 AC2: a fact the model suggested keeping; inert until ⌥↵.
+    proposedMemory: v.optional(v.string()),
     usage: v.optional(
       v.object({
         inputTokens: v.number(),

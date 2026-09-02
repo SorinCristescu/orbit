@@ -1,15 +1,45 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { Doc } from "@orbit/backend/dataModel";
+import { useEffect, useRef, useState } from "react";
+import { RotateCcw, Trash2, Upload } from "lucide-react";
+import type { Doc, Id } from "@orbit/backend/dataModel";
 import type { ModelId } from "@orbit/backend/models";
 import { cn } from "../lib/cn";
 import { Button } from "../components/ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/Dialog";
 import { MODELS } from "../chat/ModelPicker";
 import { Spinner } from "../state/Spinner";
+import { EmptyState } from "../state/EmptyState";
 
 type Preferences = Doc<"users">["preferences"];
+
+export interface SkillRow {
+  readonly _id: Id<"skills">;
+  readonly slug: string;
+  readonly name: string;
+  readonly description: string;
+  readonly version: number;
+  readonly enabled: boolean;
+  readonly autoActivate: boolean;
+  readonly hasPreviousVersion: boolean;
+}
+
+export interface MemoryRow {
+  readonly _id: Id<"memories">;
+  readonly text: string;
+  readonly confirmedAt: number;
+}
+
+export interface LibraryProps {
+  readonly skills: readonly SkillRow[] | undefined;
+  readonly memories: readonly MemoryRow[] | undefined;
+  /** Resolves to an error message to show, or null on success. */
+  readonly onUploadSkill: (text: string) => Promise<string | null>;
+  readonly onRevertSkill: (id: Id<"skills">) => void;
+  readonly onToggleSkill: (id: Id<"skills">, enabled: boolean) => void;
+  readonly onDeleteSkill: (id: Id<"skills">) => void;
+  readonly onDeleteMemory: (id: Id<"memories">) => void;
+}
 type Theme = Preferences["theme"];
 type SttLanguage = Preferences["sttLanguage"];
 
@@ -30,11 +60,13 @@ export function SettingsDialog({
   onOpenChange,
   preferences,
   onSave,
+  library,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   preferences: Preferences | undefined;
   onSave: (next: Preferences) => Promise<void>;
+  library: LibraryProps;
 }) {
   const [draft, setDraft] = useState<Preferences | null>(null);
   const [saving, setSaving] = useState(false);
@@ -134,6 +166,9 @@ export function SettingsDialog({
               />
             </label>
 
+            <SkillsSection {...library} />
+            <MemoriesSection {...library} />
+
             {error !== null && <p className="text-danger text-sm">{error}</p>}
           </div>
         )}
@@ -199,5 +234,83 @@ function SegmentedGroup<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+/** PRD §5 F8: upload, version, revert, enable. Synced because it lives in Convex. */
+function SkillsSection({ skills, onUploadSkill, onRevertSkill, onToggleSkill, onDeleteSkill }: LibraryProps) {
+  const input = useRef<HTMLInputElement>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const pick = async (file: File | undefined) => {
+    if (file === undefined) return;
+    setBusy(true);
+    setUploadError(await onUploadSkill(await file.text()));
+    setBusy(false);
+    if (input.current !== null) input.current.value = "";
+  };
+
+  return (
+    <Field label="Skills" hint="Markdown with frontmatter. Type /slug in the composer to activate.">
+      <input ref={input} type="file" accept=".md,text/markdown" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
+      {skills === undefined ? (
+        <Spinner className="text-fg-subtle" />
+      ) : skills.length === 0 ? (
+        <EmptyState title="No skills yet" description="Upload a .md file with name, slug and description in its frontmatter." action={<Button variant="outline" size="sm" onClick={() => input.current?.click()}><Upload /> Upload skill</Button>} />
+      ) : (
+        <ul className="border-border divide-border divide-y rounded-lg border">
+          {skills.map((s) => (
+            <li key={s._id} className="flex items-center gap-2 px-3 py-2">
+              <input type="checkbox" checked={s.enabled} onChange={(e) => onToggleSkill(s._id, e.target.checked)} aria-label={`Enable ${s.name}`} className="accent-accent size-4" />
+              <div className="min-w-0 flex-1">
+                <p className="text-fg truncate text-sm">
+                  /{s.slug} <span className="text-fg-subtle text-xs">v{s.version}{s.autoActivate ? " · auto" : ""}</span>
+                </p>
+                <p className="text-fg-subtle truncate text-xs">{s.description}</p>
+              </div>
+              {s.hasPreviousVersion && (
+                <Button variant="ghost" size="iconSm" aria-label={`Revert ${s.name}`} onClick={() => onRevertSkill(s._id)}>
+                  <RotateCcw />
+                </Button>
+              )}
+              <Button variant="ghost" size="iconSm" aria-label={`Delete ${s.name}`} onClick={() => onDeleteSkill(s._id)}>
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {skills !== undefined && skills.length > 0 && (
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => input.current?.click()}>
+          {busy ? <Spinner className="size-3.5" /> : <Upload />} Upload skill
+        </Button>
+      )}
+      {uploadError !== null && <p className="text-danger text-xs">{uploadError}</p>}
+    </Field>
+  );
+}
+
+/** PRD §5 F3 AC3: memories are viewable and deletable here. */
+function MemoriesSection({ memories, onDeleteMemory }: LibraryProps) {
+  return (
+    <Field label="Memories" hint="Facts you confirmed. Add one with /remember in the composer.">
+      {memories === undefined ? (
+        <Spinner className="text-fg-subtle" />
+      ) : memories.length === 0 ? (
+        <p className="text-fg-subtle text-xs">Nothing remembered yet.</p>
+      ) : (
+        <ul className="border-border divide-border divide-y rounded-lg border">
+          {memories.map((m) => (
+            <li key={m._id} className="flex items-start gap-2 px-3 py-2">
+              <p className="text-fg min-w-0 flex-1 text-sm">{m.text}</p>
+              <Button variant="ghost" size="iconSm" aria-label="Forget" onClick={() => onDeleteMemory(m._id)}>
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Field>
   );
 }

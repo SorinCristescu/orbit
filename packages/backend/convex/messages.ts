@@ -53,6 +53,7 @@ const messageShape = v.object({
   transcriptConfidence: v.optional(v.number()),
   detectedLanguage: v.optional(v.string()),
   stopReason: v.optional(v.string()),
+  proposedMemory: v.optional(v.string()),
   usage: v.optional(usageValidator),
 });
 
@@ -175,6 +176,9 @@ export const appendThinking = internalMutation({
   },
 });
 
+/** PRD §5 F3(b): the model's proposal protocol, one trailing line. */
+export const PROPOSAL_RE = /\n?\s*\[\[remember:\s*([^\]]{1,500})\]\]\s*$/;
+
 export const finalizeAssistant = internalMutation({
   args: {
     messageId: v.id("messages"),
@@ -185,8 +189,24 @@ export const finalizeAssistant = internalMutation({
   handler: async (ctx, { messageId, stopReason, usage }) => {
     const message = await ctx.db.get(messageId);
     if (message === null) return null;
+
+    // Lift a `[[remember: …]]` tail out of the answer into a proposal the
+    // user can accept or ignore; the stored text never shows the tag.
+    let proposedMemory: string | undefined;
+    const content = [...message.content];
+    const last = content.at(-1);
+    if (last !== undefined && last.type === "text") {
+      const match = PROPOSAL_RE.exec(last.text);
+      if (match !== null) {
+        proposedMemory = match[1]?.trim();
+        content[content.length - 1] = { type: "text", text: last.text.slice(0, match.index).trimEnd() };
+      }
+    }
+
     await ctx.db.patch(messageId, {
       status: "complete",
+      content,
+      ...(proposedMemory === undefined ? {} : { proposedMemory }),
       ...(stopReason === undefined ? {} : { stopReason }),
       ...(usage === undefined ? {} : { usage }),
     });
@@ -208,6 +228,35 @@ export const markError = internalMutation({
     if (message.status === "complete") return null;
     await ctx.db.patch(messageId, { status: "error", error: error.slice(0, 500) });
     return null;
+  },
+});
+
+export const dismissProposal = mutation({
+  args: { messageId: v.id("messages") },
+  returns: v.null(),
+  handler: async (ctx, { messageId }) => {
+    const user = await requireUser(ctx);
+    await requireOwnedMessage(ctx, messageId, user._id);
+    await ctx.db.patch(messageId, { proposedMemory: undefined });
+    return null;
+  },
+});
+
+/** The classifier (PRD §5 F8) sees only the newest user turn's text. */
+export const latestUserText = internalQuery({
+  args: { threadId: v.id("threads") },
+  returns: v.string(),
+  handler: async (ctx, { threadId }) => {
+    const latest = await ctx.db
+      .query("messages")
+      .withIndex("by_thread", (q) => q.eq("threadId", threadId))
+      .order("desc")
+      .first();
+    if (latest === null || latest.role !== "user") return "";
+    return latest.content
+      .filter((b) => b.type === "text")
+      .map((b) => (b.type === "text" ? b.text : ""))
+      .join("\n");
   },
 });
 

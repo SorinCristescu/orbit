@@ -19,6 +19,8 @@ export function MessageList({
   liveThinking,
   onRetry,
   onSpeak,
+  onAcceptMemory,
+  onDismissMemory,
   onLoadMore,
   canLoadMore,
 }: {
@@ -28,6 +30,8 @@ export function MessageList({
   liveThinking: string;
   onRetry: () => void;
   onSpeak: (text: string) => void;
+  onAcceptMemory: (message: Message) => void;
+  onDismissMemory: (message: Message) => void;
   onLoadMore: () => void;
   canLoadMore: boolean;
 }) {
@@ -105,6 +109,8 @@ export function MessageList({
                     {...(isLive ? { liveText, liveThinking } : {})}
                     onRetry={onRetry}
                     onSpeak={onSpeak}
+                    onAcceptMemory={onAcceptMemory}
+                    onDismissMemory={onDismissMemory}
                   />
                 )}
               </div>

@@ -29,6 +29,7 @@ export function useThreadActions() {
     setArchived: useMutation(api.threads.setArchived),
     setModel: useMutation(api.threads.setModel),
     setReasoning: useMutation(api.threads.setReasoning),
+    setActiveSkills: useMutation(api.threads.setActiveSkills),
     remove: useMutation(api.threads.remove),
   };
 }

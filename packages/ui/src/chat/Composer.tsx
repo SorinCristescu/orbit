@@ -43,6 +43,7 @@ export function Composer({
   onRemoveAttachment,
   onCapture,
   onDictate,
+  onSlashCommand,
   onSend,
   onStop,
   isStreaming,
@@ -53,6 +54,12 @@ export function Composer({
   attachments: readonly PendingImage[];
   /** Resolves to the transcript, or null when nothing usable was said. */
   onDictate: (audio: RecordedAudio) => Promise<string | null>;
+  /**
+   * PRD §5 F8: typing `/slug ` at the start of the box activates a skill as a
+   * chip. Return true to consume the command; false leaves the text alone
+   * (e.g. `/remember …`, which is handled on send).
+   */
+  onSlashCommand: (command: string) => boolean;
   onRemoveAttachment: (id: string) => void;
   /** Camera button: attach, let the user add context, then send. */
   onCapture: () => void;
@@ -171,7 +178,15 @@ export function Composer({
             autoFocus={autoFocus}
             rows={1}
             disabled={disabled}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              const slash = /^\/([a-z0-9-]+)\s$/.exec(next);
+              if (slash !== null && slash[1] !== undefined && onSlashCommand(slash[1])) {
+                setValue("");
+                return;
+              }
+              setValue(next);
+            }}
             onKeyDown={(e) => {
               // PRD §6.1: ⌘↵ sends. Plain Enter inserts a newline — this is a
               // composer for code and multi-paragraph prompts, not a chat line.

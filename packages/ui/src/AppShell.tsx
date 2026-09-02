@@ -32,6 +32,9 @@ import {
   useThreadSearch,
 } from "./hooks/useThreads";
 import { useCurrentUser, useUpdatePreferences } from "./hooks/useUser";
+import { useSkillActions, useSkills } from "./hooks/useSkills";
+import { useMemoryActions, useMemories } from "./hooks/useMemories";
+import type { Message } from "./hooks/useMessages";
 import { MODELS } from "./chat/ModelPicker";
 import { usePlatform } from "./platform/context";
 import type { CapturedImage, RecordedAudio } from "./platform/types";
@@ -68,6 +71,11 @@ export function AppShell({
   const transcribe = useTranscribe();
   const speech = useSpeech();
   const platform = usePlatform();
+  const skills = useSkills();
+  const skillActions = useSkillActions();
+  const memories = useMemories();
+  const memoryActions = useMemoryActions();
+  const skillFile = useRef<HTMLInputElement>(null);
 
   const model: ModelId = thread?.model ?? user?.preferences.defaultModel ?? "claude-sonnet-5";
 
@@ -129,6 +137,69 @@ export function AppShell({
     });
   }, [platform, dictate]);
 
+  // PRD §5 F8: chips are the thread's activeSkillIds resolved against the list.
+  const activeSkills = (thread?.activeSkillIds ?? [])
+    .map((id) => skills?.find((s) => s._id === id))
+    .filter((s): s is NonNullable<typeof s> => s !== undefined)
+    .map((s) => ({ id: s._id, name: s.slug }));
+
+  const setActiveSkills = useCallback(
+    (ids: readonly Id<"skills">[]) => {
+      if (threadId !== null) void threadActions.setActiveSkills({ threadId, skillIds: [...ids] });
+    },
+    [threadId, threadActions],
+  );
+
+  const onSlashCommand = useCallback(
+    (command: string): boolean => {
+      const skill = skills?.find((s) => s.slug === command && s.enabled);
+      if (skill === undefined) return false;
+      const current = thread?.activeSkillIds ?? [];
+      if (threadId === null) {
+        // No thread yet: create one so the chip has somewhere to live.
+        void threadActions.create({}).then((id) => {
+          onNavigate(id);
+          void threadActions.setActiveSkills({ threadId: id, skillIds: [skill._id] });
+        });
+      } else if (!current.includes(skill._id)) {
+        setActiveSkills([...current, skill._id]);
+      }
+      return true;
+    },
+    [skills, thread, threadId, threadActions, onNavigate, setActiveSkills],
+  );
+
+  const uploadSkill = useCallback(
+    async (text: string): Promise<string | null> => {
+      try {
+        await skillActions.upload({ text });
+        return null;
+      } catch (error) {
+        const data = (error as { data?: { message?: string } }).data;
+        return data?.message ?? "Could not upload that skill.";
+      }
+    },
+    [skillActions],
+  );
+
+  const acceptMemory = useCallback(
+    (message: Message) => {
+      if (message.proposedMemory === undefined) return;
+      void memoryActions
+        .remember({ text: message.proposedMemory, sourceThreadId: message.threadId })
+        .then(() => memoryActions.dismissProposal({ messageId: message._id }))
+        .catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Could not save that memory."));
+    },
+    [memoryActions],
+  );
+
+  /** PRD §5 F3 AC2: ⌥↵ accepts the newest pending proposal, nothing else writes memory. */
+  useHotkey({ key: "Enter", alt: true }, () => {
+    const pending = [...messages.results].reverse().find((m) => m.proposedMemory !== undefined);
+    if (pending !== undefined) acceptMemory(pending);
+  });
+  useHotkey({ key: "u", mod: true, shift: true }, () => skillFile.current?.click());
+
   /** PRD §5 F7: ⌘⇧P toggles playback if something is loaded, else reads the last answer. */
   const readAloud = useCallback(() => {
     if (speech.toggle()) return;
@@ -148,12 +219,22 @@ export function AppShell({
 
   const sendComposer = useCallback(
     async (text: string) => {
+      // PRD §5 F3(b): `/remember …` is an explicit write, not a message.
+      const remember = /^\/remember\s+([\s\S]+)$/.exec(text.trim());
+      if (remember !== null && remember[1] !== undefined) {
+        try {
+          await memoryActions.remember({ text: remember[1], ...(threadId === null ? {} : { sourceThreadId: threadId }) });
+        } catch (error) {
+          setNotice(error instanceof Error ? error.message : "Could not save that memory.");
+        }
+        return;
+      }
       const blocks = attachments.map((a) => a.block);
       for (const a of attachments) URL.revokeObjectURL(a.previewUrl);
       setAttachments([]);
       await send(text, blocks, blocks.length > 0 ? "screenshot" : undefined);
     },
-    [attachments, send],
+    [attachments, send, memoryActions, threadId],
   );
 
   /**
@@ -343,6 +424,8 @@ export function AppShell({
               liveThinking={stream.localThinking}
               onRetry={() => void send("Please try that again.")}
               onSpeak={(text) => void speech.speak(text)}
+              onAcceptMemory={acceptMemory}
+              onDismissMemory={(m) => void memoryActions.dismissProposal({ messageId: m._id })}
               onLoadMore={() => messages.loadMore(30)}
               canLoadMore={messages.status === "CanLoadMore"}
             />
@@ -374,9 +457,10 @@ export function AppShell({
             onReasoningChange={(next) => {
               if (threadId !== null) void threadActions.setReasoning({ threadId, ...next });
             }}
-            skills={[]}
-            onRemoveSkill={() => undefined}
-            onClearSkills={() => undefined}
+            skills={activeSkills}
+            onRemoveSkill={(id) => setActiveSkills((thread?.activeSkillIds ?? []).filter((s) => s !== id))}
+            onClearSkills={() => setActiveSkills([])}
+            onSlashCommand={onSlashCommand}
             attachments={attachments}
             onRemoveAttachment={(id) =>
               setAttachments((list) => {
@@ -416,6 +500,27 @@ export function AppShell({
           preferences={user?.preferences}
           onSave={async (patch) => {
             await updatePreferences({ patch });
+          }}
+          library={{
+            skills,
+            memories,
+            onUploadSkill: uploadSkill,
+            onRevertSkill: (id) => void skillActions.revert({ skillId: id }),
+            onToggleSkill: (id, enabled) => void skillActions.setEnabled({ skillId: id, enabled }),
+            onDeleteSkill: (id) => void skillActions.remove({ skillId: id }),
+            onDeleteMemory: (id) => void memoryActions.remove({ memoryId: id }),
+          }}
+        />
+        {/* PRD §5 F8: ⌘⇧U uploads a skill from anywhere in the app. */}
+        <input
+          ref={skillFile}
+          type="file"
+          accept=".md,text/markdown"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file !== undefined) void file.text().then(uploadSkill).then((err) => setNotice(err));
           }}
         />
       </div>

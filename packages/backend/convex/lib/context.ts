@@ -38,9 +38,12 @@ export const forGeneration = internalQuery({
     }
     const user = await ctx.db.get(userId);
 
+    // PRD §5 F3(a): once collapsed, the summary stands in for everything up
+    // to `summarizedThroughMs`; only later turns are replayed verbatim.
+    const since = thread.summarizedThroughMs ?? 0;
     const recent = await ctx.db
       .query("messages")
-      .withIndex("by_thread", (q) => q.eq("threadId", threadId))
+      .withIndex("by_thread", (q) => q.eq("threadId", threadId).gt("_creationTime", since))
       .order("desc")
       .take(historyLimit ?? 100);
     recent.reverse();
