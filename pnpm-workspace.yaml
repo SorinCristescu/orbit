@@ -9,6 +9,9 @@ fetchRetries: 5
 fetchRetryMaxtimeout: 180000
 networkConcurrency: 4
 allowBuilds:
+  '@sentry/cli': false
+  core-js: false
+  electron-winstaller: false
   electron: true
   esbuild: true
   '@clerk/shared': false

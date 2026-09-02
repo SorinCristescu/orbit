@@ -16,6 +16,9 @@ function csp(): string {
     CONVEX_URL,
     CONVEX_URL.replace(/^https/, "wss"),
     CONVEX_SITE_URL,
+    "https://*.ingest.sentry.io",
+    "https://*.ingest.de.sentry.io",
+    "https://eu.i.posthog.com",
     ...(DEV_URL !== undefined ? ["ws://localhost:*", "http://localhost:*"] : []),
   ].join(" ");
   // Vite's React refresh preamble is an inline script in dev; never in a build.

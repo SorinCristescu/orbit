@@ -9,6 +9,8 @@ import * as quickAsk from "./quickask";
 import { currentConflicts, releaseHotkeys, type HotkeyAction } from "./hotkeys";
 import { handle, markReady, send } from "./ipc";
 import { startSync } from "./sync";
+import { startTelemetry } from "./telemetry";
+import { startUpdater } from "./updater";
 import { createTray, show } from "./tray";
 import { createMainWindow, installSecurityPolicy } from "./window";
 
@@ -181,8 +183,11 @@ function registerIpc(id: string): void {
   });
 }
 
+startTelemetry();
+
 void app.whenReady().then(async () => {
   installSecurityPolicy();
+  startUpdater();
   await auth.load();
   const id = await deviceId();
   registerIpc(id);

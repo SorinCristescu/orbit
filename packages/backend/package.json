@@ -7,7 +7,7 @@
     "./api": "./convex/_generated/api.js",
     "./dataModel": "./convex/_generated/dataModel.js",
     "./models": "./convex/model/ids.ts",
-    "./defaults": "./convex/lib/defaults.ts"
+    "./defaults": "./convex/lib/hotkeys.ts"
   },
   "scripts": {
     "dev": "convex dev",

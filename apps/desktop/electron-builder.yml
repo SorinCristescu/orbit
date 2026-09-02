@@ -1,0 +1,41 @@
+# PLAN task 44. Signing + notarisation read from the environment at build time:
+#   CSC_LINK / CSC_KEY_PASSWORD      Developer ID Application certificate (.p12)
+#   APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID   notarytool
+# Without them `pnpm dist` still produces an unsigned, un-notarised build for local use.
+appId: dev.orbit.app
+productName: Orbit
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: resources
+    to: .
+    filter: ["**/*.png"]
+asar: true
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  notarize: true
+  extendInfo:
+    # PRD §6.3 step 1: the orbit:// scheme, so deep links reach the packaged app.
+    CFBundleURLTypes:
+      - CFBundleURLName: Orbit
+        CFBundleURLSchemes: [orbit]
+    # PRD §5 F4/F6: purpose strings, or macOS denies without asking.
+    NSMicrophoneUsageDescription: Orbit records audio only while you hold the push-to-talk key.
+    NSScreenCaptureUsageDescription: Orbit captures the screen only when you press a capture hotkey.
+    LSUIElement: false
+publish:
+  provider: github
+  releaseType: release
