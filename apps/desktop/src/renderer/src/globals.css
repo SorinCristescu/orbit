@@ -5,3 +5,17 @@
 .titlebar-drag {
   -webkit-app-region: drag;
 }
+
+/* Quick Ask (PRD §7): heavy blur, 16px radius, no chrome. The window itself is
+   transparent with macOS vibrancy; the panel just rounds and tints it. */
+body.quickask {
+  background: transparent;
+  margin: 0;
+}
+.quickask-panel {
+  border-radius: 16px;
+  overflow: hidden;
+  background: color-mix(in oklab, var(--color-canvas) 78%, transparent);
+  backdrop-filter: blur(24px) saturate(140%);
+  border: 1px solid color-mix(in oklab, var(--color-border) 70%, transparent);
+}

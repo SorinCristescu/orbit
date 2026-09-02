@@ -5,6 +5,7 @@ import { join } from "node:path";
 import * as auth from "./auth";
 import * as capture from "./capture";
 import * as dictation from "./dictation";
+import * as quickAsk from "./quickask";
 import { currentConflicts, releaseHotkeys, type HotkeyAction } from "./hotkeys";
 import { handle, markReady, send } from "./ipc";
 import { startSync } from "./sync";
@@ -129,6 +130,8 @@ function onHotkey(action: HotkeyAction, { captureOnly }: { captureOnly: boolean 
     // (P5); until then it cancels silently, as F6 AC4 requires for a hold
     // released early.
     void dictation.startDictation(action === "dictateAndSend" ? "send" : "insert").then((result) => {
+      // PRD §6.1: a tap on ⌥Space is Quick Ask (PLAN task 38).
+      if (result.kind === "cancel" && result.reason === "tap" && action === "quickAsk") return quickAsk.toggle();
       if (result.kind !== "audio") return;
       const { bytes, mimeType, durationMs } = result;
       send(window(), "dictation:result", { bytes, mimeType, durationMs, mode: action === "dictateAndSend" ? "send" : "insert" });
@@ -165,6 +168,14 @@ function registerIpc(id: string): void {
     return info;
   });
   handle("hud:done", async (result) => dictation.hudDone(result));
+  handle("quickAsk:resize", async (height) => quickAsk.resize(height));
+  handle("quickAsk:close", async () => quickAsk.close());
+  handle("quickAsk:openThread", async (threadId) => {
+    quickAsk.close();
+    const win = window();
+    show(win);
+    send(win, "navigate", { threadId });
+  });
   auth.onStatusChange((status) => {
     if (mainWindow !== null) send(mainWindow, "auth:changed", status);
   });
@@ -192,7 +203,7 @@ void app.whenReady().then(async () => {
   // Dev only: lets `electron --inspect` sessions poke at window/hotkey state
   // (ESM main has no `require` for the inspector to reach electron through).
   if (!app.isPackaged) Object.assign(globalThis, {
-      __orbit: { BrowserWindow, globalShortcut, capture, dictation, desktopCapturer, screen, systemPreferences },
+      __orbit: { BrowserWindow, globalShortcut, capture, dictation, quickAsk, desktopCapturer, screen, systemPreferences },
     });
 });
 

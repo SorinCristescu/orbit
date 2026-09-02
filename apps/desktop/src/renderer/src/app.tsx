@@ -1,32 +1,22 @@
-import { Authenticated, AuthLoading, ConvexProviderWithAuth, ConvexReactClient, Unauthenticated } from "convex/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Authenticated, AuthLoading, Unauthenticated } from "convex/react";
+import { useEffect, useState } from "react";
 import type { Id } from "@orbit/backend/dataModel";
-import { AppShell, Button, OrbitProvider, Spinner, type OrbitConfig } from "@orbit/ui";
+import { AppShell, Button, Spinner } from "@orbit/ui";
 import { useDesktopAuth } from "./convex-auth";
-import { DESKTOP_PLATFORM } from "./platform";
-
-const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL);
+import { Providers } from "./providers";
 
 function Shell() {
   const { status } = useDesktopAuth();
+  const [threadId, setThreadId] = useState<Id<"threads"> | null>(null);
+
   // Tell main the event listeners exist; queued hotkey results flush now.
   useEffect(() => {
     void window.orbit.app.ready();
+    return window.orbit.app.onNavigate(({ threadId: id }) => setThreadId(id as Id<"threads">));
   }, []);
-  const [threadId, setThreadId] = useState<Id<"threads"> | null>(null);
-
-  const getAuthToken = useCallback(() => window.orbit.auth.token(false), []);
-  const config = useMemo<OrbitConfig>(
-    () => ({
-      convexSiteUrl: import.meta.env.VITE_CONVEX_SITE_URL,
-      getAuthToken,
-      defaultModel: "claude-sonnet-5",
-    }),
-    [getAuthToken],
-  );
 
   return (
-    <OrbitProvider platform={DESKTOP_PLATFORM} config={config}>
+    <>
       <div className="titlebar-drag fixed inset-x-0 top-0 z-50 h-7" />
       <AuthLoading>
         <div className="bg-canvas flex h-dvh items-center justify-center">
@@ -56,14 +46,14 @@ function Shell() {
       <Authenticated>
         <AppShell threadId={threadId} onNavigate={setThreadId} />
       </Authenticated>
-    </OrbitProvider>
+    </>
   );
 }
 
 export function App() {
   return (
-    <ConvexProviderWithAuth client={convex} useAuth={useDesktopAuth}>
+    <Providers>
       <Shell />
-    </ConvexProviderWithAuth>
+    </Providers>
   );
 }

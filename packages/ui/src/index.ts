@@ -1,4 +1,5 @@
 export { AppShell } from "./AppShell";
+export { QuickAsk } from "./quickask/QuickAsk";
 export { OrbitProvider, usePlatform, useOrbitConfig, WEB_PLATFORM } from "./platform/context";
 export type {
   OrbitConfig,

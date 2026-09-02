@@ -96,6 +96,9 @@ export const channels = {
   "overlay:done": { args: z.tuple([overlayResult]), result: z.void() },
   "hud:info": { args: z.tuple([]), result: hudInfo },
   "hud:done": { args: z.tuple([hudResult]), result: z.void() },
+  "quickAsk:resize": { args: z.tuple([z.number().positive()]), result: z.void() },
+  "quickAsk:close": { args: z.tuple([]), result: z.void() },
+  "quickAsk:openThread": { args: z.tuple([z.string().min(1)]), result: z.void() },
 } as const satisfies Record<string, { args: z.ZodTuple<z.ZodType[]>; result: z.ZodType }>;
 
 export type Channel = keyof typeof channels;
@@ -111,6 +114,8 @@ export const events = {
   "capture:result": capturedImage.extend({ captureOnly: z.boolean() }),
   /** A push-to-talk clip finished (PRD §5 F6). */
   "dictation:result": recordedAudio.extend({ mode: dictationMode }),
+  /** Main asks the window to show a thread (Quick Ask → "Open in Orbit"). */
+  "navigate": z.object({ threadId: z.string() }),
 } as const satisfies Record<string, z.ZodType>;
 
 export type Event = keyof typeof events;

@@ -40,6 +40,13 @@ const orbit = {
   app: {
     info: () => invoke("app:info"),
     ready: () => invoke("app:ready"),
+    onNavigate: (cb: (payload: EventPayload<"navigate">) => void) => on("navigate", cb),
+  },
+  /** Used only by the Quick Ask page. */
+  quickAsk: {
+    resize: (height: number) => invoke("quickAsk:resize", height),
+    close: () => invoke("quickAsk:close"),
+    openThread: (threadId: string) => invoke("quickAsk:openThread", threadId),
   },
   hotkeys: {
     conflicts: () => invoke("hotkeys:conflicts"),

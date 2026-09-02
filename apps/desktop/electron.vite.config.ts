@@ -24,6 +24,7 @@ export default defineConfig({
           index: resolve("src/renderer/index.html"),
           overlay: resolve("src/renderer/overlay.html"),
           hud: resolve("src/renderer/hud.html"),
+          quickask: resolve("src/renderer/quickask.html"),
         },
       },
     },
