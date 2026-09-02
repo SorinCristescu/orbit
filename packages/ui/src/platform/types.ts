@@ -28,19 +28,28 @@ export interface CaptureApi {
   ) => () => void;
 }
 
-export interface MicApi {
-  readonly start: () => Promise<void>;
-  readonly stop: () => Promise<void>;
-  readonly isRecording: boolean;
+export interface RecordedAudio {
+  readonly bytes: Uint8Array;
+  readonly mimeType: string;
+  readonly durationMs: number;
+}
+
+/**
+ * Push-to-talk recordings that started from a global hotkey (PRD §5 F6),
+ * captured by the shell's HUD while some other app had focus. The in-window
+ * mic button needs none of this: it records with getUserMedia on both shells.
+ */
+export interface DictationApi {
+  readonly onDictation: (cb: (audio: RecordedAudio, mode: "insert" | "send") => void) => () => void;
 }
 
 export interface PlatformCapabilities {
   readonly kind: "web" | "desktop";
   /** Null on web: PRD §0.1 — screen capture is impossible in a browser tab. */
   readonly capture: CaptureApi | null;
-  /** Null on web: global hotkeys require a desktop shell. */
-  readonly globalHotkeys: boolean;
-  readonly mic: MicApi | null;
+  /** Null on web: global hotkeys require a desktop shell. Actions are §6.1 names. */
+  readonly onGlobalHotkey: ((cb: (action: string) => void) => () => void) | null;
+  readonly dictation: DictationApi | null;
   readonly openExternal: (url: string) => void;
 }
 

@@ -59,6 +59,25 @@ export const overlayResult = z.discriminatedUnion("kind", [
 ]);
 export type OverlayResult = z.infer<typeof overlayResult>;
 
+export const recordedAudio = z.object({
+  bytes: z.instanceof(Uint8Array),
+  mimeType: z.string(),
+  durationMs: z.number().nonnegative(),
+});
+export type RecordedAudio = z.infer<typeof recordedAudio>;
+
+export const dictationMode = z.enum(["insert", "send"]);
+export type DictationMode = z.infer<typeof dictationMode>;
+
+export const hudInfo = z.object({ mode: dictationMode, startedAt: z.number() });
+export type HudInfo = z.infer<typeof hudInfo>;
+
+export const hudResult = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("audio") }).merge(recordedAudio),
+  z.object({ kind: z.literal("cancel"), reason: z.enum(["tap", "escape", "denied", "silent"]) }),
+]);
+export type HudResult = z.infer<typeof hudResult>;
+
 /** Renderer → main, request/response. */
 export const channels = {
   "auth:status": { args: z.tuple([]), result: authStatus },
@@ -74,6 +93,8 @@ export const channels = {
   "capture:window": { args: z.tuple([]), result: capturedImage.nullable() },
   "overlay:info": { args: z.tuple([]), result: overlayInfo },
   "overlay:done": { args: z.tuple([overlayResult]), result: z.void() },
+  "hud:info": { args: z.tuple([]), result: hudInfo },
+  "hud:done": { args: z.tuple([hudResult]), result: z.void() },
 } as const satisfies Record<string, { args: z.ZodTuple<z.ZodType[]>; result: z.ZodType }>;
 
 export type Channel = keyof typeof channels;
@@ -87,6 +108,8 @@ export const events = {
   "hotkey": z.object({ action: z.string() }),
   /** A hotkey-initiated capture finished (PRD §5 F4); captureOnly is the ⌥ variant (F5 AC4). */
   "capture:result": capturedImage.extend({ captureOnly: z.boolean() }),
+  /** A push-to-talk clip finished (PRD §5 F6). */
+  "dictation:result": recordedAudio.extend({ mode: dictationMode }),
 } as const satisfies Record<string, z.ZodType>;
 
 export type Event = keyof typeof events;

@@ -5,6 +5,7 @@ import type {
   ChannelResult,
   Event,
   EventPayload,
+  HudResult,
   OverlayResult,
 } from "@shared/ipc";
 
@@ -49,10 +50,18 @@ const orbit = {
     window: () => invoke("capture:window"),
     onResult: (cb: (payload: EventPayload<"capture:result">) => void) => on("capture:result", cb),
   },
+  dictation: {
+    onResult: (cb: (payload: EventPayload<"dictation:result">) => void) => on("dictation:result", cb),
+  },
   /** Used only by the capture overlay page. */
   overlay: {
     info: () => invoke("overlay:info"),
     done: (result: OverlayResult) => invoke("overlay:done", result),
+  },
+  /** Used only by the push-to-talk HUD page. */
+  hud: {
+    info: () => invoke("hud:info"),
+    done: (result: HudResult) => invoke("hud:done", result),
   },
 };
 

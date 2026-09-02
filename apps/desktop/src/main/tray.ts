@@ -5,11 +5,24 @@ import { join } from "node:path";
  * PRD §5 F11: resident in the tray, quit only explicitly. `*Template.png`
  * lets macOS recolour the icon for light/dark menu bars.
  */
-export function createTray(win: () => BrowserWindow | null, signOut: () => Promise<void>): Tray {
+let current: Tray | null = null;
+
+function icon(name: string): Electron.NativeImage {
   const resources = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "resources");
-  const icon = nativeImage.createFromPath(join(resources, "trayTemplate.png"));
-  icon.setTemplateImage(true);
-  const tray = new Tray(icon);
+  const image = nativeImage.createFromPath(join(resources, `${name}.png`));
+  image.setTemplateImage(true);
+  return image;
+}
+
+/** PRD §6.5: an unmissable indicator while the mic is live, even with no window. */
+export function setTrayRecording(recording: boolean): void {
+  current?.setImage(icon(recording ? "trayRecordingTemplate" : "trayTemplate"));
+  current?.setToolTip(recording ? "Orbit — microphone live" : "Orbit");
+}
+
+export function createTray(win: () => BrowserWindow | null, signOut: () => Promise<void>): Tray {
+  const tray = new Tray(icon("trayTemplate"));
+  current = tray;
   tray.setToolTip("Orbit");
 
   const rebuild = () => {

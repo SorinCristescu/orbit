@@ -38,8 +38,8 @@ export function useOrbitConfig(): OrbitConfig {
 export const WEB_PLATFORM: PlatformCapabilities = {
   kind: "web",
   capture: null,
-  globalHotkeys: false,
-  mic: null,
+  onGlobalHotkey: null,
+  dictation: null,
   openExternal: (url) => {
     window.open(url, "_blank", "noopener,noreferrer");
   },

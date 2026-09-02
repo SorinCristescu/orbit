@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronRight, Copy, RotateCw, Sparkles } from "lucide-react";
+import { Check, ChevronRight, Copy, RotateCw, Sparkles, Volume2 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "../lib/cn";
 import type { Message } from "../hooks/useMessages";
@@ -28,11 +28,13 @@ export function AssistantMessage({
   liveText,
   liveThinking,
   onRetry,
+  onSpeak,
 }: {
   message: Message;
   liveText?: string;
   liveThinking?: string;
   onRetry?: () => void;
+  onSpeak?: (text: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [thinkingOpen, setThinkingOpen] = useState(false);
@@ -116,6 +118,11 @@ export function AssistantMessage({
           {onRetry !== undefined && (
             <Button variant="ghost" size="iconSm" onClick={onRetry} aria-label="Regenerate">
               <RotateCw />
+            </Button>
+          )}
+          {onSpeak !== undefined && (
+            <Button variant="ghost" size="iconSm" onClick={() => onSpeak(text)} aria-label="Read aloud">
+              <Volume2 />
             </Button>
           )}
           {message.model !== undefined && (

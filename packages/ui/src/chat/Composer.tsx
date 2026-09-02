@@ -1,18 +1,26 @@
 "use client";
 
 import { ArrowUp, Camera, Mic, Paperclip, Square, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { ModelId } from "@orbit/backend/models";
 import { cn } from "../lib/cn";
 import { Button } from "../components/ui/Button";
 import { Tooltip } from "../components/ui/Tooltip";
 import { MOD_LABEL } from "../hooks/useHotkey";
+import { useRecorder } from "../hooks/useRecorder";
+import { Spinner } from "../state/Spinner";
+import type { RecordedAudio } from "../platform/types";
 import { usePlatform } from "../platform/context";
 import { ModelPicker } from "./ModelPicker";
 import { ReasoningPicker, type Effort, type Thinking } from "./ReasoningPicker";
 import { SkillChips, type ActiveSkill } from "./SkillChips";
 
 const MAX_HEIGHT_PX = 320;
+
+/** PRD §5 F6: hotkey dictation lands at the caret, so the shell needs a handle. */
+export interface ComposerHandle {
+  readonly insertAtCaret: (text: string) => void;
+}
 
 /** An uploaded image waiting in the composer (PRD §5 F5 AC4: capture-only). */
 export interface PendingImage {
@@ -30,16 +38,21 @@ export function Composer({
   skills,
   onRemoveSkill,
   onClearSkills,
+  ref,
   attachments,
   onRemoveAttachment,
   onCapture,
+  onDictate,
   onSend,
   onStop,
   isStreaming,
   disabled,
   autoFocus,
 }: {
+  ref?: Ref<ComposerHandle>;
   attachments: readonly PendingImage[];
+  /** Resolves to the transcript, or null when nothing usable was said. */
+  onDictate: (audio: RecordedAudio) => Promise<string | null>;
   onRemoveAttachment: (id: string) => void;
   /** Camera button: attach, let the user add context, then send. */
   onCapture: () => void;
@@ -57,8 +70,46 @@ export function Composer({
   autoFocus?: boolean;
 }) {
   const [value, setValue] = useState("");
+  const [transcribing, setTranscribing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const platform = usePlatform();
+  const recorder = useRecorder();
+
+  const insertAtCaret = useCallback((text: string) => {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? value.length;
+    const end = el?.selectionEnd ?? value.length;
+    setValue((v) => {
+      const before = v.slice(0, start);
+      const after = v.slice(end);
+      const glue = before.length > 0 && !/\s$/.test(before) ? " " : "";
+      const next = `${before}${glue}${text}${after}`;
+      requestAnimationFrame(() => {
+        const caret = before.length + glue.length + text.length;
+        el?.setSelectionRange(caret, caret);
+        el?.focus();
+      });
+      return next;
+    });
+  }, [value.length]);
+
+  useImperativeHandle(ref, () => ({ insertAtCaret }), [insertAtCaret]);
+
+  const toggleDictation = async () => {
+    if (recorder.isRecording) {
+      const audio = await recorder.stop();
+      if (audio === null) return;
+      setTranscribing(true);
+      try {
+        const text = await onDictate(audio);
+        if (text !== null && text.length > 0) insertAtCaret(text);
+      } finally {
+        setTranscribing(false);
+      }
+    } else {
+      await recorder.start();
+    }
+  };
 
   // Auto-grow: reset to auto first, or the box can only ever get taller.
   const resize = useCallback(() => {
@@ -169,15 +220,22 @@ export function Composer({
               </Button>
             </Tooltip>
 
-            <Tooltip content={platform.mic === null ? "Dictation arrives in P3" : "Dictate"}>
+            <Tooltip
+              content={
+                recorder.error ?? (recorder.isRecording ? "Stop and transcribe" : transcribing ? "Transcribing…" : "Dictate")
+              }
+              {...(platform.dictation !== null ? { shortcut: "⌥Space" } : {})}
+            >
               <Button
-                variant="ghost"
+                variant={recorder.isRecording ? "primary" : "ghost"}
                 size="iconSm"
-                aria-label="Dictate"
-                disabled={platform.mic === null}
-                onClick={() => void platform.mic?.start()}
+                aria-label={recorder.isRecording ? "Stop dictation" : "Dictate"}
+                aria-pressed={recorder.isRecording}
+                disabled={transcribing}
+                className={cn(recorder.isRecording && "bg-danger text-white animate-pulse")}
+                onClick={() => void toggleDictation()}
               >
-                <Mic />
+                {transcribing ? <Spinner className="size-4" /> : <Mic />}
               </Button>
             </Tooltip>
 

@@ -1,14 +1,14 @@
 "use client";
 
 import { Menu, PanelLeftOpen } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Id } from "@orbit/backend/dataModel";
 import type { ModelId } from "@orbit/backend/models";
 import { cn } from "./lib/cn";
 import { Button } from "./components/ui/Button";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/Dialog";
 import { TooltipProvider } from "./components/ui/Tooltip";
-import { Composer, type PendingImage } from "./chat/Composer";
+import { Composer, type ComposerHandle, type PendingImage } from "./chat/Composer";
 import { MessageList } from "./chat/MessageList";
 import { ThreadEmptyState } from "./chat/ThreadEmptyState";
 import { CommandPalette } from "./palette/CommandPalette";
@@ -18,6 +18,9 @@ import { ErrorState } from "./state/ErrorState";
 import { Spinner } from "./state/Spinner";
 import { useHotkey, MOD_LABEL } from "./hooks/useHotkey";
 import { useImageUpload, type ImageBlock } from "./hooks/useImageUpload";
+import { useSpeech } from "./hooks/useSpeech";
+import { useTranscribe } from "./hooks/useTranscribe";
+import { messageText } from "./hooks/useMessages";
 import { useMessages, useMessageActions } from "./hooks/useMessages";
 import { useSendMessage } from "./hooks/useSendMessage";
 import {
@@ -31,7 +34,7 @@ import {
 import { useCurrentUser, useUpdatePreferences } from "./hooks/useUser";
 import { MODELS } from "./chat/ModelPicker";
 import { usePlatform } from "./platform/context";
-import type { CapturedImage } from "./platform/types";
+import type { CapturedImage, RecordedAudio } from "./platform/types";
 
 export function AppShell({
   threadId,
@@ -47,7 +50,8 @@ export function AppShell({
   const [searchTerm, setSearchTerm] = useState("");
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<readonly (PendingImage & { block: ImageBlock })[]>([]);
-  const [captureError, setCaptureError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const composerRef = useRef<ComposerHandle>(null);
 
   const user = useCurrentUser();
   const updatePreferences = useUpdatePreferences();
@@ -61,6 +65,8 @@ export function AppShell({
   const { stop } = useMessageActions();
   const stream = useSendMessage();
   const upload = useImageUpload();
+  const transcribe = useTranscribe();
+  const speech = useSpeech();
   const platform = usePlatform();
 
   const model: ModelId = thread?.model ?? user?.preferences.defaultModel ?? "claude-sonnet-5";
@@ -72,16 +78,73 @@ export function AppShell({
   }, [threadActions, onNavigate]);
 
   const send = useCallback(
-    async (text: string, images: readonly ImageBlock[] = [], source?: "screenshot") => {
+    async (
+      text: string,
+      images: readonly ImageBlock[] = [],
+      source?: "screenshot" | "voice",
+      voice?: { audioStorageId: Id<"_storage">; confidence?: number; language?: string },
+    ) => {
       let target = threadId;
       if (target === null) {
         target = await threadActions.create({});
         onNavigate(target);
       }
-      await stream.send({ threadId: target, text, images, ...(source === undefined ? {} : { source }) });
+      await stream.send({
+        threadId: target,
+        text,
+        images,
+        ...(source === undefined ? {} : { source }),
+        ...(voice === undefined ? {} : { voice }),
+      });
     },
     [threadId, threadActions, onNavigate, stream],
   );
+
+  /** PRD §5 F6: one transcribe path for the composer mic and the hotkey HUD. */
+  const dictate = useCallback(
+    async (audio: RecordedAudio, mode: "insert" | "send") => {
+      setNotice(null);
+      try {
+        const t = await transcribe(audio);
+        if (t.text.trim().length === 0) return null;
+        if (mode === "send") {
+          const { text, ...voice } = t;
+          await send(text, [], "voice", voice);
+        }
+        return t.text;
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "Could not transcribe that.");
+        return null;
+      }
+    },
+    [transcribe, send],
+  );
+
+  useEffect(() => {
+    if (platform.dictation === null) return;
+    return platform.dictation.onDictation((audio, mode) => {
+      void dictate(audio, mode).then((text) => {
+        if (mode === "insert" && text !== null) composerRef.current?.insertAtCaret(text);
+      });
+    });
+  }, [platform, dictate]);
+
+  /** PRD §5 F7: ⌘⇧P toggles playback if something is loaded, else reads the last answer. */
+  const readAloud = useCallback(() => {
+    if (speech.toggle()) return;
+    const last = [...messages.results].reverse().find((m) => m.role === "assistant" && m.status === "complete");
+    if (last !== undefined) void speech.speak(messageText(last));
+  }, [speech, messages.results]);
+
+  useEffect(() => {
+    if (platform.onGlobalHotkey === null) return;
+    return platform.onGlobalHotkey((action) => {
+      if (action === "readAloud") readAloud();
+    });
+  }, [platform, readAloud]);
+  useEffect(() => {
+    if (speech.error !== null) setNotice(speech.error);
+  }, [speech.error]);
 
   const sendComposer = useCallback(
     async (text: string) => {
@@ -99,7 +162,7 @@ export function AppShell({
    */
   const ingestCapture = useCallback(
     async (image: CapturedImage, captureOnly: boolean) => {
-      setCaptureError(null);
+      setNotice(null);
       try {
         const block = await upload(image);
         if (captureOnly) {
@@ -112,7 +175,7 @@ export function AppShell({
           await send("", [block], "screenshot");
         }
       } catch (error) {
-        setCaptureError(error instanceof Error ? error.message : "Could not upload the screenshot.");
+        setNotice(error instanceof Error ? error.message : "Could not upload the screenshot.");
       }
     },
     [upload, send],
@@ -138,6 +201,7 @@ export function AppShell({
   useHotkey({ key: "1", mod: true }, () => void setModel(MODELS[0]?.id));
   useHotkey({ key: "2", mod: true }, () => void setModel(MODELS[1]?.id));
   useHotkey({ key: "3", mod: true }, () => void setModel(MODELS[2]?.id));
+  useHotkey({ key: "p", mod: true, shift: true }, readAloud);
 
   function setModel(next: ModelId | undefined) {
     if (next === undefined || threadId === null) return;
@@ -278,14 +342,15 @@ export function AppShell({
               liveText={stream.localText}
               liveThinking={stream.localThinking}
               onRetry={() => void send("Please try that again.")}
+              onSpeak={(text) => void speech.speak(text)}
               onLoadMore={() => messages.loadMore(30)}
               canLoadMore={messages.status === "CanLoadMore"}
             />
           )}
 
-          {captureError !== null && (
+          {notice !== null && (
             <div className="mx-auto w-full max-w-(--container-content) px-4 pb-2 sm:px-6">
-              <ErrorState message={captureError} onRetry={() => setCaptureError(null)} retryLabel="Dismiss" />
+              <ErrorState message={notice} onRetry={() => setNotice(null)} retryLabel="Dismiss" />
             </div>
           )}
 
@@ -302,6 +367,7 @@ export function AppShell({
           )}
 
           <Composer
+            ref={composerRef}
             model={model}
             onModelChange={(next) => setModel(next)}
             reasoning={reasoning ?? null}
@@ -320,6 +386,7 @@ export function AppShell({
               })
             }
             onCapture={() => void capture("region", true)}
+            onDictate={(audio) => dictate(audio, "insert")}
             onSend={(text) => void sendComposer(text)}
             onStop={() => {
               stream.cancel();

@@ -14,6 +14,12 @@ export interface SendOptions {
   readonly images?: readonly ImageBlock[];
   readonly source?: "keyboard" | "voice" | "screenshot" | "mobile";
   readonly modelOverride?: ModelId;
+  /** PRD §5 F6: the raw clip is kept so a transcript can be re-run later. */
+  readonly voice?: {
+    readonly audioStorageId: Id<"_storage">;
+    readonly confidence?: number;
+    readonly language?: string;
+  };
 }
 
 interface StreamState {
@@ -48,7 +54,7 @@ export function useSendMessage() {
   const abortRef = useRef<AbortController | null>(null);
 
   const send = useCallback(
-    async ({ threadId, text, images = [], source = "keyboard", modelOverride }: SendOptions) => {
+    async ({ threadId, text, images = [], source = "keyboard", modelOverride, voice }: SendOptions) => {
       const trimmed = text.trim();
       if (trimmed.length === 0 && images.length === 0) return;
 
@@ -57,6 +63,13 @@ export function useSendMessage() {
         threadId,
         content: [...images, ...(trimmed.length > 0 ? [{ type: "text" as const, text: trimmed }] : [])],
         source,
+        ...(voice === undefined
+          ? {}
+          : {
+              audioStorageId: voice.audioStorageId,
+              ...(voice.confidence === undefined ? {} : { transcriptConfidence: voice.confidence }),
+              ...(voice.language === undefined ? {} : { detectedLanguage: voice.language }),
+            }),
       });
 
       const token = await config.getAuthToken();

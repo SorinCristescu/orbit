@@ -32,12 +32,12 @@ async function toWebp(image: CapturedImage): Promise<Blob> {
   return await canvas.convertToBlob({ type: "image/webp", quality: WEBP_QUALITY });
 }
 
-export function useImageUpload() {
+/** One blob → one Convex storage id. Shared by screenshots and dictation clips. */
+export function useUploadBlob() {
   const generateUploadUrl = useMutation(api.files.generateUploadUrl);
-
   return useCallback(
-    async (image: CapturedImage): Promise<ImageBlock> => {
-      const [blob, uploadUrl] = await Promise.all([toWebp(image), generateUploadUrl({})]);
+    async (blob: Blob): Promise<Id<"_storage">> => {
+      const uploadUrl = await generateUploadUrl({});
       const res = await fetch(uploadUrl, {
         method: "POST",
         headers: { "Content-Type": blob.type },
@@ -45,8 +45,20 @@ export function useImageUpload() {
       });
       if (!res.ok) throw new Error(`Upload failed (${res.status}).`);
       const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
-      return { type: "image", storageId, mimeType: blob.type, width: image.width, height: image.height };
+      return storageId;
     },
     [generateUploadUrl],
+  );
+}
+
+export function useImageUpload() {
+  const upload = useUploadBlob();
+  return useCallback(
+    async (image: CapturedImage): Promise<ImageBlock> => {
+      const blob = await toWebp(image);
+      const storageId = await upload(blob);
+      return { type: "image", storageId, mimeType: blob.type, width: image.width, height: image.height };
+    },
+    [upload],
   );
 }

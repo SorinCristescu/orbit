@@ -5,7 +5,8 @@ export type {
   PlatformCapabilities,
   CaptureApi,
   CapturedImage,
-  MicApi,
+  DictationApi,
+  RecordedAudio,
 } from "./platform/types";
 export { Button } from "./components/ui/Button";
 export { EmptyState } from "./state/EmptyState";

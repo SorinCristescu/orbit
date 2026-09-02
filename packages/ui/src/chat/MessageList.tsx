@@ -18,6 +18,7 @@ export function MessageList({
   liveText,
   liveThinking,
   onRetry,
+  onSpeak,
   onLoadMore,
   canLoadMore,
 }: {
@@ -26,6 +27,7 @@ export function MessageList({
   liveText: string;
   liveThinking: string;
   onRetry: () => void;
+  onSpeak: (text: string) => void;
   onLoadMore: () => void;
   canLoadMore: boolean;
 }) {
@@ -102,6 +104,7 @@ export function MessageList({
                     message={message}
                     {...(isLive ? { liveText, liveThinking } : {})}
                     onRetry={onRetry}
+                    onSpeak={onSpeak}
                   />
                 )}
               </div>
