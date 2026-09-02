@@ -4,11 +4,11 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Id } from "@orbit/backend/dataModel";
-import { cn } from "../lib/cn.js";
-import type { Message } from "../hooks/useMessages.js";
-import { AssistantMessage } from "./AssistantMessage.js";
-import { UserMessage } from "./UserMessage.js";
-import { Button } from "../components/ui/Button.js";
+import { cn } from "../lib/cn";
+import type { Message } from "../hooks/useMessages";
+import { AssistantMessage } from "./AssistantMessage";
+import { UserMessage } from "./UserMessage";
+import { Button } from "../components/ui/Button";
 
 const BOTTOM_THRESHOLD_PX = 64;
 

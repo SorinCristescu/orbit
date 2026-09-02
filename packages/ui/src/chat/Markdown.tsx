@@ -3,7 +3,7 @@
 import { memo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { CodeBlock } from "./CodeBlock.js";
+import { CodeBlock } from "./CodeBlock";
 
 /**
  * Memoised on `content`: a streaming answer re-renders several times a second

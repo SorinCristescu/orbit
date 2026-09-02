@@ -1,7 +1,7 @@
 import { Camera, Keyboard, Mic, Smartphone } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Message } from "../hooks/useMessages.js";
-import { messageText } from "../hooks/useMessages.js";
+import type { Message } from "../hooks/useMessages";
+import { messageText } from "../hooks/useMessages";
 
 const SOURCE_ICON: Record<Message["source"], ReactNode> = {
   keyboard: <Keyboard className="size-3" />,

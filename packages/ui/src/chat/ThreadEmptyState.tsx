@@ -1,8 +1,8 @@
 "use client";
 
 import { Camera, Command, Keyboard, Mic } from "lucide-react";
-import { MOD_LABEL } from "../hooks/useHotkey.js";
-import { usePlatform } from "../platform/context.js";
+import { MOD_LABEL } from "../hooks/useHotkey";
+import { usePlatform } from "../platform/context";
 
 const SUGGESTIONS = [
   "Review this diff for production readiness",

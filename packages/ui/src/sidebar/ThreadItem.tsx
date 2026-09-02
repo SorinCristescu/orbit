@@ -1,15 +1,15 @@
 "use client";
 
 import { Archive, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
-import { cn } from "../lib/cn.js";
+import { cn } from "../lib/cn";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "../components/ui/DropdownMenu.js";
-import type { Thread } from "./grouping.js";
+} from "../components/ui/DropdownMenu";
+import type { Thread } from "./grouping";
 
 export interface ThreadActions {
   readonly onOpen: (id: Thread["_id"]) => void;

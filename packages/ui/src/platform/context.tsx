@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
-import type { OrbitConfig, PlatformCapabilities } from "./types.js";
+import type { OrbitConfig, PlatformCapabilities } from "./types";
 
 const PlatformContext = createContext<PlatformCapabilities | null>(null);
 const ConfigContext = createContext<OrbitConfig | null>(null);

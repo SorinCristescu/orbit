@@ -2,12 +2,12 @@
 
 import { Check, ChevronRight, Copy, RotateCw, Sparkles } from "lucide-react";
 import { useState } from "react";
-import { cn } from "../lib/cn.js";
-import type { Message } from "../hooks/useMessages.js";
-import { messageText, messageThinking } from "../hooks/useMessages.js";
-import { ErrorState } from "../state/ErrorState.js";
-import { Markdown } from "./Markdown.js";
-import { Button } from "../components/ui/Button.js";
+import { cn } from "../lib/cn";
+import type { Message } from "../hooks/useMessages";
+import { messageText, messageThinking } from "../hooks/useMessages";
+import { ErrorState } from "../state/ErrorState";
+import { Markdown } from "./Markdown";
+import { Button } from "../components/ui/Button";
 
 const MODEL_LABEL: Record<string, string> = {
   "claude-opus-5": "Opus 5",

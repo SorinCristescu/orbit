@@ -2,14 +2,14 @@
 
 import { Check, ChevronDown } from "lucide-react";
 import type { ModelId } from "@orbit/backend/models";
-import { cn } from "../lib/cn.js";
+import { cn } from "../lib/cn";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "../components/ui/DropdownMenu.js";
-import { MOD_LABEL } from "../hooks/useHotkey.js";
+} from "../components/ui/DropdownMenu";
+import { MOD_LABEL } from "../hooks/useHotkey";
 
 /** PRD §5 F2: what each model is actually for, shown where the choice is made. */
 const MODELS: ReadonlyArray<{ id: ModelId; label: string; hint: string; key: string }> = [

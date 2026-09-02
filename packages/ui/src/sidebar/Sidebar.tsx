@@ -2,13 +2,13 @@
 
 import { PanelLeftClose, Plus, Search, Settings, X } from "lucide-react";
 import { useState } from "react";
-import { cn } from "../lib/cn.js";
-import { Button } from "../components/ui/Button.js";
-import { Tooltip } from "../components/ui/Tooltip.js";
-import { MOD_LABEL } from "../hooks/useHotkey.js";
-import type { Thread } from "./grouping.js";
-import { ThreadList } from "./ThreadList.js";
-import type { ThreadActions } from "./ThreadItem.js";
+import { cn } from "../lib/cn";
+import { Button } from "../components/ui/Button";
+import { Tooltip } from "../components/ui/Tooltip";
+import { MOD_LABEL } from "../hooks/useHotkey";
+import type { Thread } from "./grouping";
+import { ThreadList } from "./ThreadList";
+import type { ThreadActions } from "./ThreadItem";
 
 export function Sidebar({
   threads,

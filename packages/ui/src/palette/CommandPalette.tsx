@@ -4,9 +4,9 @@ import { Command } from "cmdk";
 import { MessageSquarePlus, Search, Settings as SettingsIcon, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ModelId } from "@orbit/backend/models";
-import { Dialog, DialogContent, DialogTitle } from "../components/ui/Dialog.js";
-import { MODELS } from "../chat/ModelPicker.js";
-import type { Thread } from "../sidebar/grouping.js";
+import { Dialog, DialogContent, DialogTitle } from "../components/ui/Dialog";
+import { MODELS } from "../chat/ModelPicker";
+import type { Thread } from "../sidebar/grouping";
 
 /**
  * PRD §5 F9 AC1: ⌘K, type three characters, arrow to a thread, Enter opens it.

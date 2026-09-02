@@ -1,10 +1,10 @@
 "use client";
 
 import { MessagesSquare } from "lucide-react";
-import { EmptyState } from "../state/EmptyState.js";
-import { Spinner } from "../state/Spinner.js";
-import { groupThreadsByDate, type Thread } from "./grouping.js";
-import { ThreadItem, type ThreadActions } from "./ThreadItem.js";
+import { EmptyState } from "../state/EmptyState";
+import { Spinner } from "../state/Spinner";
+import { groupThreadsByDate, type Thread } from "./grouping";
+import { ThreadItem, type ThreadActions } from "./ThreadItem";
 
 export function ThreadList({
   threads,

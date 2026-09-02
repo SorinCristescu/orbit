@@ -4,21 +4,21 @@ import { Menu, PanelLeftOpen } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { Id } from "@orbit/backend/dataModel";
 import type { ModelId } from "@orbit/backend/models";
-import { cn } from "./lib/cn.js";
-import { Button } from "./components/ui/Button.js";
-import { Dialog, DialogContent, DialogTitle } from "./components/ui/Dialog.js";
-import { TooltipProvider } from "./components/ui/Tooltip.js";
-import { Composer } from "./chat/Composer.js";
-import { MessageList } from "./chat/MessageList.js";
-import { ThreadEmptyState } from "./chat/ThreadEmptyState.js";
-import { CommandPalette } from "./palette/CommandPalette.js";
-import { SettingsDialog } from "./settings/SettingsDialog.js";
-import { Sidebar } from "./sidebar/Sidebar.js";
-import { ErrorState } from "./state/ErrorState.js";
-import { Spinner } from "./state/Spinner.js";
-import { useHotkey, MOD_LABEL } from "./hooks/useHotkey.js";
-import { useMessages, useMessageActions } from "./hooks/useMessages.js";
-import { useSendMessage } from "./hooks/useSendMessage.js";
+import { cn } from "./lib/cn";
+import { Button } from "./components/ui/Button";
+import { Dialog, DialogContent, DialogTitle } from "./components/ui/Dialog";
+import { TooltipProvider } from "./components/ui/Tooltip";
+import { Composer } from "./chat/Composer";
+import { MessageList } from "./chat/MessageList";
+import { ThreadEmptyState } from "./chat/ThreadEmptyState";
+import { CommandPalette } from "./palette/CommandPalette";
+import { SettingsDialog } from "./settings/SettingsDialog";
+import { Sidebar } from "./sidebar/Sidebar";
+import { ErrorState } from "./state/ErrorState";
+import { Spinner } from "./state/Spinner";
+import { useHotkey, MOD_LABEL } from "./hooks/useHotkey";
+import { useMessages, useMessageActions } from "./hooks/useMessages";
+import { useSendMessage } from "./hooks/useSendMessage";
 import {
   usePinnedThreads,
   useReasoning,
@@ -26,9 +26,9 @@ import {
   useThreadActions,
   useThreadList,
   useThreadSearch,
-} from "./hooks/useThreads.js";
-import { useCurrentUser, useUpdatePreferences } from "./hooks/useUser.js";
-import { MODELS } from "./chat/ModelPicker.js";
+} from "./hooks/useThreads";
+import { useCurrentUser, useUpdatePreferences } from "./hooks/useUser";
+import { MODELS } from "./chat/ModelPicker";
 
 export function AppShell({
   threadId,

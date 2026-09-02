@@ -1,7 +1,7 @@
 "use client";
 
 import { Brain, Check } from "lucide-react";
-import { cn } from "../lib/cn.js";
+import { cn } from "../lib/cn";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,7 +9,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "../components/ui/DropdownMenu.js";
+} from "../components/ui/DropdownMenu";
 
 type Thinking = "off" | "adaptive";
 type Effort = "low" | "medium" | "high" | "xhigh" | "max";

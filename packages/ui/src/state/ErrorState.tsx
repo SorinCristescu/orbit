@@ -1,5 +1,5 @@
 import { AlertTriangle, RotateCw } from "lucide-react";
-import { cn } from "../lib/cn.js";
+import { cn } from "../lib/cn";
 
 /**
  * Constraint 5: an error state must offer a retry that actually works, and say

@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react";
 import type { Doc } from "@orbit/backend/dataModel";
 import type { ModelId } from "@orbit/backend/models";
-import { cn } from "../lib/cn.js";
-import { Button } from "../components/ui/Button.js";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/Dialog.js";
-import { MODELS } from "../chat/ModelPicker.js";
-import { Spinner } from "../state/Spinner.js";
+import { cn } from "../lib/cn";
+import { Button } from "../components/ui/Button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/Dialog";
+import { MODELS } from "../chat/ModelPicker";
+import { Spinner } from "../state/Spinner";
 
 type Preferences = Doc<"users">["preferences"];
 type Theme = Preferences["theme"];

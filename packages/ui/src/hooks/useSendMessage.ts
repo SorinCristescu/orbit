@@ -3,8 +3,8 @@
 import { useCallback, useRef, useState } from "react";
 import type { Id } from "@orbit/backend/dataModel";
 import type { ModelId } from "@orbit/backend/models";
-import { useOrbitConfig } from "../platform/context.js";
-import { useMessageActions } from "./useMessages.js";
+import { useOrbitConfig } from "../platform/context";
+import { useMessageActions } from "./useMessages";
 
 export interface SendOptions {
   readonly threadId: Id<"threads">;

@@ -3,14 +3,14 @@
 import { ArrowUp, Camera, Mic, Paperclip, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ModelId } from "@orbit/backend/models";
-import { cn } from "../lib/cn.js";
-import { Button } from "../components/ui/Button.js";
-import { Tooltip } from "../components/ui/Tooltip.js";
-import { MOD_LABEL } from "../hooks/useHotkey.js";
-import { usePlatform } from "../platform/context.js";
-import { ModelPicker } from "./ModelPicker.js";
-import { ReasoningPicker, type Effort, type Thinking } from "./ReasoningPicker.js";
-import { SkillChips, type ActiveSkill } from "./SkillChips.js";
+import { cn } from "../lib/cn";
+import { Button } from "../components/ui/Button";
+import { Tooltip } from "../components/ui/Tooltip";
+import { MOD_LABEL } from "../hooks/useHotkey";
+import { usePlatform } from "../platform/context";
+import { ModelPicker } from "./ModelPicker";
+import { ReasoningPicker, type Effort, type Thinking } from "./ReasoningPicker";
+import { SkillChips, type ActiveSkill } from "./SkillChips";
 
 const MAX_HEIGHT_PX = 320;
 
