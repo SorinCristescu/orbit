@@ -18,4 +18,7 @@ crons.daily(
   {},
 );
 
+/** PRD §6.3: one-time desktop codes live five minutes; sweep the leftovers. */
+crons.hourly("reap expired desktop codes", { minuteUTC: 17 }, internal.desktopAuth.reapExpiredCodes, {});
+
 export default crons;

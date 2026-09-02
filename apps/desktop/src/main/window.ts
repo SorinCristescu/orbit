@@ -1,0 +1,81 @@
+import { BrowserWindow, app, session, shell } from "electron";
+import { join } from "node:path";
+
+const DEV_URL = process.env["ELECTRON_RENDERER_URL"];
+const CONVEX_URL = import.meta.env.MAIN_VITE_CONVEX_URL;
+const CONVEX_SITE_URL = import.meta.env.MAIN_VITE_CONVEX_SITE_URL;
+
+/** The only origin the renderer may show. Dev is the Vite server; packaged is file://. */
+function appOrigin(): string {
+  return DEV_URL !== undefined ? new URL(DEV_URL).origin : "file://";
+}
+
+function csp(): string {
+  const connect = [
+    "'self'",
+    CONVEX_URL,
+    CONVEX_URL.replace(/^https/, "wss"),
+    CONVEX_SITE_URL,
+    ...(DEV_URL !== undefined ? ["ws://localhost:*", "http://localhost:*"] : []),
+  ].join(" ");
+  // Vite's React refresh preamble is an inline script in dev; never in a build.
+  const script = DEV_URL !== undefined ? "'self' 'unsafe-inline'" : "'self'";
+  return [
+    "default-src 'self'",
+    `script-src ${script}`,
+    "style-src 'self' 'unsafe-inline'",
+    `connect-src ${connect}`,
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'none'",
+  ].join("; ");
+}
+
+export function installSecurityPolicy(): void {
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    callback({
+      responseHeaders: { ...details.responseHeaders, "Content-Security-Policy": [csp()] },
+    });
+  });
+}
+
+export function createMainWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1100,
+    height: 760,
+    minWidth: 480,
+    minHeight: 400,
+    show: false,
+    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
+    trafficLightPosition: { x: 14, y: 14 },
+    webPreferences: {
+      // PRD §6.2, verbatim.
+      preload: join(__dirname, "../preload/index.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+    },
+  });
+
+  win.once("ready-to-show", () => win.show());
+
+  // PRD §6.2: nothing navigates away, nothing opens a child window. External
+  // links go to the system browser after an https allowlist.
+  win.webContents.on("will-navigate", (event, url) => {
+    if (!url.startsWith(appOrigin())) event.preventDefault();
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+
+  if (DEV_URL !== undefined && !app.isPackaged) {
+    void win.loadURL(DEV_URL);
+  } else {
+    void win.loadFile(join(__dirname, "../renderer/index.html"));
+  }
+  return win;
+}

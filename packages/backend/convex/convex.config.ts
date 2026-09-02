@@ -14,6 +14,8 @@ const app = defineApp({
     ELEVENLABS_API_KEY: v.string(),
     CLERK_WEBHOOK_SECRET: v.string(),
     CLERK_JWT_ISSUER_DOMAIN: v.string(),
+    // PRD §6.3: only the desktop session mint/refresh path uses the Backend API.
+    CLERK_SECRET_KEY: v.string(),
     ELEVENLABS_DEFAULT_VOICE_ID: v.optional(v.string()),
   },
 });

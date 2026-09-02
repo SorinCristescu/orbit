@@ -133,6 +133,28 @@ export default defineSchema({
     lastSeenAt: v.number(),
   }).index("by_user", ["userId"]),
 
+  /**
+   * PRD §6.3 steps 3–5. `desktopCodes` are single-use, PKCE-bound, and expire
+   * in minutes; `desktopSessions` map an opaque refresh token (stored hashed)
+   * to a Clerk session minted for that desktop install.
+   */
+  desktopCodes: defineTable({
+    codeHash: v.string(),
+    challenge: v.string(),
+    userId: v.id("users"),
+    clerkId: v.string(),
+    expiresAt: v.number(),
+  }).index("by_hash", ["codeHash"]),
+
+  desktopSessions: defineTable({
+    tokenHash: v.string(),
+    userId: v.id("users"),
+    clerkSessionId: v.string(),
+    lastUsedAt: v.number(),
+  })
+    .index("by_hash", ["tokenHash"])
+    .index("by_user", ["userId"]),
+
   memories: defineTable({
     userId: v.id("users"),
     text: v.string(),

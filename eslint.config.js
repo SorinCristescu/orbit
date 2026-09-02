@@ -53,6 +53,8 @@ export default tseslint.config(
       "**/dist/**",
       "**/out/**",
       "**/.next/**",
+      "**/next-env.d.ts",
+      "**/public/sw.js",
       "**/_generated/**",
       "**/node_modules/**",
     ],

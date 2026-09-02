@@ -1,0 +1,7 @@
+@import "@orbit/ui/theme.css";
+@source "../../../../../packages/ui/src";
+
+/* Frameless titlebar on macOS: the top strip drags the window. */
+.titlebar-drag {
+  -webkit-app-region: drag;
+}

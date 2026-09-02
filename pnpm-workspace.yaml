@@ -2,10 +2,6 @@ packages:
   - "apps/*"
   - "packages/*"
 
-onlyBuiltDependencies:
-  - esbuild
-  - sharp
-
 # Next's native binaries are ~41MB and this link is slow; pnpm's default
 # per-request timeout kills the fetch long before curl would give up.
 fetchTimeout: 900000
@@ -13,5 +9,7 @@ fetchRetries: 5
 fetchRetryMaxtimeout: 180000
 networkConcurrency: 4
 allowBuilds:
+  electron: true
+  esbuild: true
   '@clerk/shared': false
   sharp: true

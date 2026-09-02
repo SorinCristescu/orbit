@@ -1,0 +1,21 @@
+import { resolve } from "node:path";
+import { defineConfig, externalizeDepsPlugin } from "electron-vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+
+export default defineConfig({
+  main: {
+    plugins: [externalizeDepsPlugin()],
+    resolve: { alias: { "@shared": resolve("src/shared") } },
+  },
+  preload: {
+    // Sandboxed preloads (PRD §6.2) run as plain CJS with no module access
+    // beyond `electron`, so nothing may be externalized: bundle everything.
+    build: { rollupOptions: { output: { format: "cjs", entryFileNames: "[name].cjs" } } },
+    resolve: { alias: { "@shared": resolve("src/shared") } },
+  },
+  renderer: {
+    plugins: [react(), tailwindcss()],
+    resolve: { alias: { "@shared": resolve("src/shared") } },
+  },
+});

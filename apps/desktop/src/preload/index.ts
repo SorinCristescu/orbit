@@ -1,0 +1,39 @@
+import { contextBridge, ipcRenderer } from "electron";
+import type { Channel, ChannelArgs, ChannelResult, Event, EventPayload } from "@shared/ipc";
+
+/**
+ * PRD §6.2: explicit named methods, no generic `invoke(channel, args)`.
+ * Type-only imports keep this file free of runtime dependencies, which a
+ * sandboxed preload cannot load anyway.
+ */
+function invoke<C extends Channel>(channel: C, ...args: ChannelArgs<C>): Promise<ChannelResult<C>> {
+  return ipcRenderer.invoke(channel, ...args) as Promise<ChannelResult<C>>;
+}
+
+function on<E extends Event>(event: E, cb: (payload: EventPayload<E>) => void): () => void {
+  const listener = (_e: unknown, payload: EventPayload<E>) => cb(payload);
+  ipcRenderer.on(event, listener);
+  return () => {
+    ipcRenderer.off(event, listener);
+  };
+}
+
+const orbit = {
+  auth: {
+    status: () => invoke("auth:status"),
+    signIn: () => invoke("auth:signIn"),
+    signOut: () => invoke("auth:signOut"),
+    token: (forceRefresh: boolean) => invoke("auth:token", { forceRefresh }),
+    onChange: (cb: (payload: EventPayload<"auth:changed">) => void) => on("auth:changed", cb),
+  },
+  shell: {
+    openExternal: (url: string) => invoke("shell:openExternal", url),
+  },
+  app: {
+    info: () => invoke("app:info"),
+  },
+};
+
+export type OrbitApi = typeof orbit;
+
+contextBridge.exposeInMainWorld("orbit", orbit);

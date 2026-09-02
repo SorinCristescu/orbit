@@ -6,6 +6,7 @@ import { env } from "./_generated/server.js";
 import { internal } from "./_generated/api.js";
 import { ask } from "./anthropic.js";
 import { speak } from "./elevenlabs.js";
+import { desktopCode, desktopRefresh, desktopSignOut, desktopToken } from "./desktopAuth.js";
 import { jsonError } from "./lib/http.js";
 
 /**
@@ -83,5 +84,10 @@ const http = httpRouter();
 http.route({ path: "/clerk-webhook", method: "POST", handler: clerkWebhook });
 http.route({ path: "/stream", method: "POST", handler: ask });
 http.route({ path: "/tts", method: "POST", handler: speak });
+// PRD §6.3 — desktop sign-in hand-off.
+http.route({ path: "/desktop-code", method: "POST", handler: desktopCode });
+http.route({ path: "/desktop-token", method: "POST", handler: desktopToken });
+http.route({ path: "/desktop-refresh", method: "POST", handler: desktopRefresh });
+http.route({ path: "/desktop-signout", method: "POST", handler: desktopSignOut });
 
 export default http;

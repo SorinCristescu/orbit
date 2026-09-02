@@ -1,55 +1,56 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Button, Spinner } from "@orbit/ui";
+import { useState } from "react";
+import { Button, Spinner, useOrbitConfig } from "@orbit/ui";
 
-type Status = "exchanging" | "handed-off" | "failed";
+type Status = "idle" | "exchanging" | "failed";
 
 /**
- * PRD §6.3, steps 3-4: mint a short-lived one-time code bound to the PKCE
- * challenge, then hand it back to Electron over the orbit:// deep link.
- *
- * TODO(session 3): implement the code exchange. This needs a Convex HTTP
- * action `POST /desktop-code` that:
- *   1. verifies the caller's Clerk session server-side,
- *   2. stores {codeHash, challenge, state, userId, expiresAt} single-use,
- *   3. returns the opaque code, which we then hand to orbit://auth.
- * The Electron side exchanges code + verifier for a session at
- * `POST /desktop-token`. Until that lands this route stops at the redirect and
- * says so, rather than pretending to have linked anything.
+ * PRD §6.3 steps 3–4. The code is minted only after an explicit click: a
+ * page that linked on load could be driven by a crafted link, and whoever
+ * crafted it holds the PKCE verifier — the click is the user's consent that
+ * *this* desktop is theirs.
  */
-export function DesktopAuthHandoff({ challenge, state }: { challenge: string; state: string }) {
-  const [status, setStatus] = useState<Status>("exchanging");
-  const [deepLink, setDeepLink] = useState<string | null>(null);
+export function DesktopAuthHandoff({
+  challenge,
+  state,
+  redirect,
+}: {
+  challenge: string;
+  state: string;
+  redirect: string | null;
+}) {
+  const config = useOrbitConfig();
+  const [status, setStatus] = useState<Status>("idle");
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    // Placeholder for the exchange described above. Deliberately does not
-    // fabricate a code — a fake success here would be worse than a visible gap.
-    const timer = setTimeout(() => {
-      setDeepLink(`orbit://auth?state=${encodeURIComponent(state)}&pending=1`);
-      setStatus("handed-off");
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [challenge, state]);
+  const link = async () => {
+    setStatus("exchanging");
+    setError(null);
+    try {
+      const token = await config.getAuthToken();
+      const res = await fetch(`${config.convexSiteUrl}/desktop-code`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token ?? ""}` },
+        body: JSON.stringify({ challenge }),
+      });
+      if (!res.ok) throw new Error(`Hand-off refused (${res.status}).`);
+      const { code } = (await res.json()) as { code: string };
+      const target = new URL(redirect ?? "orbit://auth");
+      target.searchParams.set("code", code);
+      target.searchParams.set("state", state);
+      window.location.assign(target.toString());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not complete the hand-off.");
+      setStatus("failed");
+    }
+  };
 
   if (status === "exchanging") {
     return (
       <div className="flex flex-col items-center gap-2 py-2">
         <Spinner className="text-fg-subtle" />
-        <p className="text-fg-muted text-sm">Preparing a secure hand-off…</p>
-      </div>
-    );
-  }
-
-  if (status === "failed" || deepLink === null) {
-    return (
-      <div className="space-y-3">
-        <p className="text-fg-muted text-sm">
-          Could not complete the hand-off. Start sign-in again from the desktop app.
-        </p>
-        <Button variant="outline" onClick={() => window.location.reload()}>
-          Try again
-        </Button>
+        <p className="text-fg-muted text-sm">Handing off to Orbit…</p>
       </div>
     );
   }
@@ -57,11 +58,11 @@ export function DesktopAuthHandoff({ challenge, state }: { challenge: string; st
   return (
     <div className="space-y-3">
       <p className="text-fg-muted text-sm">
-        You’re signed in. The desktop code exchange is not built yet — it lands with the Electron
-        shell.
+        Only continue if you just started sign-in from the Orbit desktop app on this computer.
       </p>
-      <Button variant="primary" asChild>
-        <a href={deepLink}>Return to Orbit</a>
+      {error !== null ? <p className="text-danger text-sm">{error}</p> : null}
+      <Button variant="primary" onClick={() => void link()}>
+        {status === "failed" ? "Try again" : "Link this desktop app"}
       </Button>
       <p className="text-fg-subtle text-xs">You can close this tab afterwards.</p>
     </div>

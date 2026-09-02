@@ -19,6 +19,12 @@ export default async function DesktopAuthPage({
   const params = await searchParams;
   const challenge = typeof params.challenge === "string" ? params.challenge : null;
   const state = typeof params.state === "string" ? params.state : null;
+  // Dev-only loopback (RFC 8252 §7.3): the Electron dev binary cannot own the
+  // orbit:// scheme on macOS. Anything but 127.0.0.1 is ignored.
+  const loopback =
+    typeof params.redirect === "string" && /^http:\/\/127\.0\.0\.1:\d+\/auth$/.test(params.redirect)
+      ? params.redirect
+      : null;
 
   const { userId } = await auth();
   if (userId === null) {
@@ -39,7 +45,7 @@ export default async function DesktopAuthPage({
 
   return (
     <Shell title="Linking your desktop app">
-      <DesktopAuthHandoff challenge={challenge} state={state} />
+      <DesktopAuthHandoff challenge={challenge} state={state} redirect={loopback} />
     </Shell>
   );
 }
