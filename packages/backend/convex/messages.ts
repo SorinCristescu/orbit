@@ -198,7 +198,9 @@ export const finalizeAssistant = internalMutation({
     if (last !== undefined && last.type === "text") {
       const match = PROPOSAL_RE.exec(last.text);
       if (match !== null) {
-        proposedMemory = match[1]?.trim();
+        const thread = await ctx.db.get(message.threadId);
+        // PRD §6.5: an incognito thread proposes nothing; the tag is still removed.
+        if (thread?.incognito !== true) proposedMemory = match[1]?.trim();
         content[content.length - 1] = { type: "text", text: last.text.slice(0, match.index).trimEnd() };
       }
     }

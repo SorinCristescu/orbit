@@ -1,7 +1,7 @@
 "use client";
 
 import { Command } from "cmdk";
-import { MessageSquarePlus, Search, Settings as SettingsIcon, Sparkles } from "lucide-react";
+import { EyeOff, MessageSquarePlus, PauseCircle, PlayCircle, Search, Settings as SettingsIcon, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ModelId } from "@orbit/backend/models";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/Dialog";
@@ -22,6 +22,10 @@ export function CommandPalette({
   onNewThread,
   onSetModel,
   onOpenSettings,
+  paused,
+  onTogglePause,
+  incognito,
+  onToggleIncognito,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -31,6 +35,11 @@ export function CommandPalette({
   onNewThread: () => void;
   onSetModel: (model: ModelId) => void;
   onOpenSettings: () => void;
+  paused: boolean;
+  onTogglePause: () => void;
+  /** Null when no thread is open. */
+  incognito: boolean | null;
+  onToggleIncognito: () => void;
 }) {
   const [term, setTerm] = useState("");
 
@@ -98,6 +107,16 @@ export function CommandPalette({
                   Switch to {model.label}
                 </Item>
               ))}
+              {incognito !== null && (
+                <Item onSelect={() => run(onToggleIncognito)}>
+                  <EyeOff className="size-3.5 opacity-60" />
+                  {incognito ? "Leave incognito for this thread" : "Make this thread incognito"}
+                </Item>
+              )}
+              <Item onSelect={() => run(onTogglePause)}>
+                {paused ? <PlayCircle className="size-3.5 opacity-60" /> : <PauseCircle className="size-3.5 opacity-60" />}
+                {paused ? "Resume assistant" : "Pause assistant (hotkeys off)"}
+              </Item>
               <Item onSelect={() => run(onOpenSettings)}>
                 <SettingsIcon className="size-3.5 opacity-60" />
                 Open settings

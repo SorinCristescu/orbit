@@ -1,6 +1,6 @@
 "use client";
 
-import { Menu, PanelLeftOpen } from "lucide-react";
+import { EyeOff, Menu, PanelLeftOpen, PauseCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Id } from "@orbit/backend/dataModel";
 import type { ModelId } from "@orbit/backend/models";
@@ -13,6 +13,7 @@ import { MessageList } from "./chat/MessageList";
 import { ThreadEmptyState } from "./chat/ThreadEmptyState";
 import { CommandPalette } from "./palette/CommandPalette";
 import { SettingsDialog } from "./settings/SettingsDialog";
+import { HotkeyOnboarding } from "./settings/HotkeyOnboarding";
 import { Sidebar } from "./sidebar/Sidebar";
 import { ErrorState } from "./state/ErrorState";
 import { Spinner } from "./state/Spinner";
@@ -199,6 +200,20 @@ export function AppShell({
     if (pending !== undefined) acceptMemory(pending);
   });
   useHotkey({ key: "u", mod: true, shift: true }, () => skillFile.current?.click());
+
+  const paused = user?.preferences.paused === true;
+  const togglePause = useCallback(() => {
+    if (user === undefined || user === null) return;
+    void updatePreferences({ patch: { ...user.preferences, paused: !paused } });
+  }, [user, paused, updatePreferences]);
+  const toggleIncognito = useCallback(() => {
+    if (threadId === null || thread === undefined || thread === null) return;
+    void threadActions.setIncognito({ threadId, incognito: thread.incognito !== true });
+  }, [threadId, thread, threadActions]);
+
+  // PLAN task 40: first desktop run decides who owns ⌘⇧3/4.
+  const needsHotkeyChoice =
+    platform.kind === "desktop" && user !== undefined && user !== null && user.preferences.hotkeysAcknowledgedAt === undefined;
 
   /** PRD §5 F7: ⌘⇧P toggles playback if something is loaded, else reads the last answer. */
   const readAloud = useCallback(() => {
@@ -398,6 +413,16 @@ export function AppShell({
             <h1 className="text-fg min-w-0 flex-1 truncate text-sm font-medium">
               {thread?.title ?? "New thread"}
             </h1>
+            {thread?.incognito === true && (
+              <Button variant="ghost" size="sm" onClick={toggleIncognito} className="text-fg-subtle" aria-label="Incognito thread: leave">
+                <EyeOff /> Incognito
+              </Button>
+            )}
+            {paused && (
+              <Button variant="ghost" size="sm" onClick={togglePause} className="text-fg-muted" aria-label="Assistant paused: resume">
+                <PauseCircle /> Paused
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -492,6 +517,18 @@ export function AppShell({
           onNewThread={() => void newThread()}
           onSetModel={(next) => setModel(next)}
           onOpenSettings={() => setSettingsOpen(true)}
+          paused={paused}
+          onTogglePause={togglePause}
+          incognito={thread === undefined || thread === null ? null : thread.incognito === true}
+          onToggleIncognito={toggleIncognito}
+        />
+
+        <HotkeyOnboarding
+          open={needsHotkeyChoice}
+          onChoose={(hotkeys) => {
+            if (user === undefined || user === null) return;
+            void updatePreferences({ patch: { ...user.preferences, hotkeys, hotkeysAcknowledgedAt: Date.now() } });
+          }}
         />
 
         <SettingsDialog

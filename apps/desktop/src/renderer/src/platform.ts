@@ -6,6 +6,7 @@ import type { PlatformCapabilities } from "@orbit/ui";
  */
 export const DESKTOP_PLATFORM: PlatformCapabilities = {
   kind: "desktop",
+  hotkeys: { conflicts: () => window.orbit.hotkeys.conflicts() },
   capture: {
     region: () => window.orbit.capture.region(),
     fullScreen: () => window.orbit.capture.fullScreen(),

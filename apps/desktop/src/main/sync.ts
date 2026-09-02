@@ -4,7 +4,8 @@ import { ConvexClient } from "convex/browser";
 import { api } from "@orbit/backend/api";
 import { DEFAULT_HOTKEYS } from "@orbit/backend/defaults";
 import * as auth from "./auth";
-import { applyHotkeys, type HotkeyHandler } from "./hotkeys";
+import { applyHotkeys, releaseHotkeys, type HotkeyHandler } from "./hotkeys";
+import { setTrayPaused } from "./tray";
 
 /**
  * Main's own reactive Convex client. Two consumers today: the hotkey keymap
@@ -28,11 +29,15 @@ export function startSync(deviceId: string, onAction: HotkeyHandler): void {
     api.users.current,
     {},
     (user) => {
+      // PRD §6.5: paused = no hotkeys at all and a greyed tray, until resumed.
+      const paused = user?.preferences.paused === true;
       const keymap = user === null ? DEFAULT_HOTKEYS : { ...DEFAULT_HOTKEYS, ...user.preferences.hotkeys };
-      const fingerprint = JSON.stringify(keymap);
+      const fingerprint = JSON.stringify({ paused, keymap });
       if (fingerprint === lastKeymap) return;
       lastKeymap = fingerprint;
-      applyHotkeys(keymap, onAction);
+      setTrayPaused(paused);
+      if (paused) releaseHotkeys();
+      else applyHotkeys(keymap, onAction);
     },
     (error) => console.warn("[sync] users.current failed:", error.message),
   );

@@ -87,6 +87,7 @@ export const channels = {
   "auth:token": { args: z.tuple([z.object({ forceRefresh: z.boolean() })]), result: z.string().nullable() },
   "shell:openExternal": { args: z.tuple([z.string().url()]), result: z.void() },
   "app:info": { args: z.tuple([]), result: appInfo },
+  "app:ready": { args: z.tuple([]), result: z.void() },
   "hotkeys:conflicts": { args: z.tuple([]), result: z.array(hotkeyConflict) },
   "capture:region": { args: z.tuple([]), result: capturedImage.nullable() },
   "capture:fullScreen": { args: z.tuple([]), result: capturedImage.nullable() },

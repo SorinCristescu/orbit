@@ -1,4 +1,4 @@
-import { app, BrowserWindow, desktopCapturer, globalShortcut, screen, shell, systemPreferences, type Tray } from "electron";
+import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen, shell, systemPreferences, type Tray } from "electron";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -6,7 +6,7 @@ import * as auth from "./auth";
 import * as capture from "./capture";
 import * as dictation from "./dictation";
 import { currentConflicts, releaseHotkeys, type HotkeyAction } from "./hotkeys";
-import { handle, send } from "./ipc";
+import { handle, markReady, send } from "./ipc";
 import { startSync } from "./sync";
 import { createTray, show } from "./tray";
 import { createMainWindow, installSecurityPolicy } from "./window";
@@ -31,12 +31,31 @@ let mainWindow: BrowserWindow | null = null;
 // Held so the tray is never garbage-collected out of the menu bar.
 let tray: Tray | null = null;
 
+/** PLAN task 45: a window hidden this long is torn down; a hotkey recreates it in ~1 s. */
+const IDLE_DESTROY_MS = 5 * 60_000;
+let idleTimer: NodeJS.Timeout | null = null;
+
+function watchIdle(win: BrowserWindow): void {
+  const arm = () => {
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (!win.isDestroyed() && !win.isVisible()) win.destroy();
+    }, IDLE_DESTROY_MS);
+  };
+  win.on("hide", arm);
+  win.on("show", () => {
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    idleTimer = null;
+  });
+}
+
 function window(): BrowserWindow {
   if (mainWindow === null || mainWindow.isDestroyed()) {
     mainWindow = createMainWindow(false);
     mainWindow.on("closed", () => {
       mainWindow = null;
     });
+    watchIdle(mainWindow);
   }
   return mainWindow;
 }
@@ -129,6 +148,7 @@ function registerIpc(id: string): void {
     if (url.startsWith("https://")) await shell.openExternal(url);
   });
   handle("app:info", async () => ({ version: app.getVersion(), platform: platform(), deviceId: id }));
+  ipcMain.handle("app:ready", (event) => markReady(event.sender));
   handle("hotkeys:conflicts", async () => [...currentConflicts()]);
   handle("capture:region", capture.captureRegion);
   handle("capture:fullScreen", capture.captureFullScreen);
@@ -162,6 +182,8 @@ void app.whenReady().then(async () => {
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
+  watchIdle(mainWindow);
+  if (startHidden) mainWindow.emit("hide");
   tray = createTray(() => mainWindow, auth.signOut);
   startSync(id, onHotkey);
 

@@ -14,10 +14,17 @@ function icon(name: string): Electron.NativeImage {
   return image;
 }
 
+let paused = false;
+/** PRD §6.5: greyed while the assistant is paused. Template images tint, so a dimmed icon does it. */
+export function setTrayPaused(next: boolean): void {
+  paused = next;
+  setTrayRecording(false);
+}
+
 /** PRD §6.5: an unmissable indicator while the mic is live, even with no window. */
 export function setTrayRecording(recording: boolean): void {
-  current?.setImage(icon(recording ? "trayRecordingTemplate" : "trayTemplate"));
-  current?.setToolTip(recording ? "Orbit — microphone live" : "Orbit");
+  current?.setImage(icon(recording ? "trayRecordingTemplate" : paused ? "trayPausedTemplate" : "trayTemplate"));
+  current?.setToolTip(recording ? "Orbit — microphone live" : paused ? "Orbit — paused" : "Orbit");
 }
 
 export function createTray(win: () => BrowserWindow | null, signOut: () => Promise<void>): Tray {

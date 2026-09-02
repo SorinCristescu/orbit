@@ -1,5 +1,5 @@
 import { Authenticated, AuthLoading, ConvexProviderWithAuth, ConvexReactClient, Unauthenticated } from "convex/react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Id } from "@orbit/backend/dataModel";
 import { AppShell, Button, OrbitProvider, Spinner, type OrbitConfig } from "@orbit/ui";
 import { useDesktopAuth } from "./convex-auth";
@@ -9,6 +9,10 @@ const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL);
 
 function Shell() {
   const { status } = useDesktopAuth();
+  // Tell main the event listeners exist; queued hotkey results flush now.
+  useEffect(() => {
+    void window.orbit.app.ready();
+  }, []);
   const [threadId, setThreadId] = useState<Id<"threads"> | null>(null);
 
   const getAuthToken = useCallback(() => window.orbit.auth.token(false), []);

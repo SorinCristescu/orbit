@@ -39,6 +39,7 @@ const orbit = {
   },
   app: {
     info: () => invoke("app:info"),
+    ready: () => invoke("app:ready"),
   },
   hotkeys: {
     conflicts: () => invoke("hotkeys:conflicts"),

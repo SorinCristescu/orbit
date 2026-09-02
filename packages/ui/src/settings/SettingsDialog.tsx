@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../compon
 import { MODELS } from "../chat/ModelPicker";
 import { Spinner } from "../state/Spinner";
 import { EmptyState } from "../state/EmptyState";
+import { HotkeysSection } from "./HotkeysSection";
 
 type Preferences = Doc<"users">["preferences"];
 
@@ -165,6 +166,8 @@ export function SettingsDialog({
                 className="accent-accent size-4"
               />
             </label>
+
+            <HotkeysSection keymap={draft.hotkeys} onChange={(hotkeys) => setDraft({ ...draft, hotkeys })} />
 
             <SkillsSection {...library} />
             <MemoriesSection {...library} />

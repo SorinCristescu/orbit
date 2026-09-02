@@ -27,7 +27,27 @@ export function handle<C extends Channel>(
   });
 }
 
+const ready = new WeakSet<Electron.WebContents>();
+const queued = new WeakMap<Electron.WebContents, Array<() => void>>();
+
+/** The renderer calls this once AppShell has mounted its event listeners. */
+export function markReady(contents: Electron.WebContents): void {
+  ready.add(contents);
+  for (const fn of queued.get(contents) ?? []) fn();
+  queued.delete(contents);
+}
+
+/**
+ * Events queue until the renderer says it is listening. Matters after the
+ * hidden window was destroyed to save memory (PLAN task 45): a hotkey
+ * capture recreates it, and the result must not fire into a blank page.
+ */
 export function send<E extends Event>(win: BrowserWindow, event: E, payload: EventPayload<E>): void {
   if (win.isDestroyed()) return;
-  win.webContents.send(event, events[event].parse(payload));
+  const contents = win.webContents;
+  const deliver = () => {
+    if (!contents.isDestroyed()) contents.send(event, events[event].parse(payload));
+  };
+  if (ready.has(contents)) deliver();
+  else queued.set(contents, [...(queued.get(contents) ?? []), deliver]);
 }

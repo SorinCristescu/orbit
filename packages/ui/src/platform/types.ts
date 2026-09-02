@@ -43,8 +43,16 @@ export interface DictationApi {
   readonly onDictation: (cb: (audio: RecordedAudio, mode: "insert" | "send") => void) => () => void;
 }
 
+export interface HotkeyConflict {
+  readonly action: string;
+  readonly accelerator: string;
+  readonly reason: string;
+}
+
 export interface PlatformCapabilities {
   readonly kind: "web" | "desktop";
+  /** Null on web: only a desktop shell registers anything and can report a failed bind. */
+  readonly hotkeys: { readonly conflicts: () => Promise<readonly HotkeyConflict[]> } | null;
   /** Null on web: PRD §0.1 — screen capture is impossible in a browser tab. */
   readonly capture: CaptureApi | null;
   /** Null on web: global hotkeys require a desktop shell. Actions are §6.1 names. */

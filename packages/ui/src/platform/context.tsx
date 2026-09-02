@@ -37,6 +37,7 @@ export function useOrbitConfig(): OrbitConfig {
 /** The web shell's capability set. Explicit nulls, not missing keys. */
 export const WEB_PLATFORM: PlatformCapabilities = {
   kind: "web",
+  hotkeys: null,
   capture: null,
   onGlobalHotkey: null,
   dictation: null,

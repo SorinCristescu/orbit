@@ -193,6 +193,18 @@ export const reasoningFor = query({
   },
 });
 
+/** PRD §6.5: incognito threads skip memory retrieval and extraction. */
+export const setIncognito = mutation({
+  args: { threadId: v.id("threads"), incognito: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { threadId, incognito }) => {
+    const user = await requireUser(ctx);
+    await requireOwnedThread(ctx, threadId, user._id);
+    await ctx.db.patch(threadId, { incognito });
+    return null;
+  },
+});
+
 export const setActiveSkills = mutation({
   args: { threadId: v.id("threads"), skillIds: v.array(v.id("skills")) },
   returns: v.null(),

@@ -29,6 +29,10 @@ export default defineSchema({
       hotkeys: v.record(v.string(), v.string()),
       // PRD §5 F6: highest-leverage STT accuracy tweak available.
       sttKeyterms: v.optional(v.array(v.string())),
+      // PRD §6.5: pause unregisters every hotkey and greys the tray (screen-sharing, calls).
+      paused: v.optional(v.boolean()),
+      // PLAN task 40: the first-run ⌘⇧2/3/4 takeover offer has been answered.
+      hotkeysAcknowledgedAt: v.optional(v.number()),
     }),
   }).index("by_clerk", ["clerkId"]),
 

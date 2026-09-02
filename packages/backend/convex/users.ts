@@ -14,6 +14,8 @@ const preferencesValidator = v.object({
   theme: v.union(v.literal("light"), v.literal("dark"), v.literal("system")),
   hotkeys: v.record(v.string(), v.string()),
   sttKeyterms: v.optional(v.array(v.string())),
+  paused: v.optional(v.boolean()),
+  hotkeysAcknowledgedAt: v.optional(v.number()),
 });
 
 const userShape = v.object({

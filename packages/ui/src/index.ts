@@ -7,6 +7,7 @@ export type {
   CapturedImage,
   DictationApi,
   RecordedAudio,
+  HotkeyConflict,
 } from "./platform/types";
 export { Button } from "./components/ui/Button";
 export { EmptyState } from "./state/EmptyState";
