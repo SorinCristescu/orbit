@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Providers } from "./providers";
 import { RegisterServiceWorker } from "./register-sw";
 import "./globals.css";
+import { THEME_BOOT_SCRIPT } from "@orbit/ui";
 
 export const metadata: Metadata = {
   title: "Orbit",
@@ -26,6 +27,11 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Before paint: the preference lives in Convex, so without this the
+            system theme renders first and swaps once the query resolves. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
       <body className="antialiased">
         <Providers>{children}</Providers>
         <RegisterServiceWorker />

@@ -22,6 +22,7 @@ import { Spinner } from "./state/Spinner";
 import { useHotkey, MOD_LABEL } from "./hooks/useHotkey";
 import { useImageUpload, type ImageBlock } from "./hooks/useImageUpload";
 import { useReadAloudPreference, useSpeech } from "./hooks/useSpeech";
+import { useTheme } from "./hooks/useTheme";
 import { useTranscribe } from "./hooks/useTranscribe";
 import { messageText } from "./hooks/useMessages";
 import { useMessages, useMessageActions } from "./hooks/useMessages";
@@ -87,6 +88,7 @@ export function AppShell({
   const transcribe = useTranscribe();
   const speech = useSpeech();
   const readAloudPref = useReadAloudPreference();
+  useTheme(user?.preferences.theme);
   const platform = usePlatform();
   const orbitConfig = useOrbitConfig();
   const skills = useSkills();

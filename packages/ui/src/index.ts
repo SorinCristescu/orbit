@@ -16,3 +16,4 @@ export { ErrorState } from "./state/ErrorState";
 export { Spinner } from "./state/Spinner";
 export { groupThreadsByDate } from "./sidebar/grouping";
 export { cn } from "./lib/cn";
+export { bootTheme, THEME_BOOT_SCRIPT } from "./hooks/useTheme";

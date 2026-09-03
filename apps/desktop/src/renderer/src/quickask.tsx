@@ -4,6 +4,11 @@ import { createRoot } from "react-dom/client";
 import { QuickAsk } from "@orbit/ui";
 import { Providers } from "./providers";
 import "./globals.css";
+import { bootTheme } from "@orbit/ui";
+
+// Before the first paint, and bundled so the production CSP (script-src
+// 'self') allows it where an inline <script> would be blocked.
+bootTheme();
 
 function Overlay() {
   const onResize = useCallback((height: number) => void window.orbit.quickAsk.resize(height), []);
