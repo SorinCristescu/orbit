@@ -266,6 +266,11 @@ export function AppShell({
     .filter((s) => s.enabled && s.buttonLabel === undefined)
     .map((s) => ({ id: s._id as string, name: s.name, slug: s.slug, description: s.description }));
 
+  // Active button-skills, so the picker's count and list match the thread.
+  const pinnedActiveSkills = (skills ?? [])
+    .filter((s) => s.buttonLabel !== undefined && activeSkillIds.includes(s._id))
+    .map((s) => ({ id: s._id as string, name: s.name, slug: s.slug, description: s.description }));
+
   const toggleSkill = useCallback(
     (id: string) => {
       const skillId = id as Id<"skills">;
@@ -703,6 +708,7 @@ export function AppShell({
             // undefined, so reading it here removed every chip, not the one clicked.
             onRemoveSkill={(id) => setActiveSkills(activeSkillIds.filter((s) => s !== id))}
             pickableSkills={pickableSkills}
+            pinnedActiveSkills={pinnedActiveSkills}
             onToggleSkill={toggleSkill}
             onClearSkills={() => setActiveSkills([])}
             onSlashCommand={onSlashCommand}

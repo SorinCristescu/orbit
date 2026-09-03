@@ -7,6 +7,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../components/ui/DropdownMenu";
 
@@ -27,15 +28,23 @@ export interface PickableSkill {
  */
 export function SkillPicker({
   skills,
+  pinnedActive,
   activeIds,
   onToggle,
 }: {
   skills: readonly PickableSkill[];
+  /**
+   * Pinned skills that are currently on. Inactive ones stay out of the list —
+   * they have buttons — but an active one must appear, or the picker misreports
+   * the thread and there is no way to switch it off once past the empty state.
+   */
+  pinnedActive: readonly PickableSkill[];
   activeIds: readonly string[];
   onToggle: (id: string) => void;
 }) {
-  if (skills.length === 0) return null;
-  const activeCount = skills.filter((s) => activeIds.includes(s.id)).length;
+  if (skills.length === 0 && pinnedActive.length === 0) return null;
+  // Counts every skill on the thread, not just the ones this list happens to show.
+  const activeCount = skills.filter((s) => activeIds.includes(s.id)).length + pinnedActive.length;
 
   return (
     <DropdownMenu>
@@ -51,7 +60,28 @@ export function SkillPicker({
         {activeCount > 0 ? `Skills · ${activeCount}` : "Skills"}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="max-h-80 min-w-64 overflow-y-auto">
-        <DropdownMenuLabel>Skills</DropdownMenuLabel>
+        {pinnedActive.length > 0 && (
+          <>
+            <DropdownMenuLabel>On this thread</DropdownMenuLabel>
+            {pinnedActive.map((skill) => (
+              <DropdownMenuItem
+                key={skill.id}
+                onSelect={(event) => {
+                  event.preventDefault();
+                  onToggle(skill.id);
+                }}
+              >
+                <Check className="size-3.5 shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{skill.name}</span>
+                  <span className="text-fg-subtle block truncate text-xs">/{skill.slug}</span>
+                </span>
+              </DropdownMenuItem>
+            ))}
+            {skills.length > 0 && <DropdownMenuSeparator />}
+          </>
+        )}
+        {skills.length > 0 && <DropdownMenuLabel>Skills</DropdownMenuLabel>}
         {skills.map((skill) => (
           <DropdownMenuItem
             key={skill.id}

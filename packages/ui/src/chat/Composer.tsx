@@ -60,6 +60,7 @@ export function Composer({
   answerLanguage,
   onAnswerLanguageChange,
   pickableSkills,
+  pinnedActiveSkills,
   onToggleSkill,
 }: {
   ref?: Ref<ComposerHandle>;
@@ -98,6 +99,8 @@ export function Composer({
   onAnswerLanguageChange: (language: AnswerLanguage) => void;
   /** Everything not pinned as a button — those are already on the empty state. */
   pickableSkills: readonly PickableSkill[];
+  /** Pinned skills currently active, listed so the picker reflects the thread. */
+  pinnedActiveSkills: readonly PickableSkill[];
   onToggleSkill: (id: string) => void;
 }) {
   const [value, setValue] = useState(draft);
@@ -264,6 +267,7 @@ export function Composer({
             )}
             <SkillPicker
               skills={pickableSkills}
+              pinnedActive={pinnedActiveSkills}
               activeIds={skills.map((s) => s.id)}
               onToggle={onToggleSkill}
             />
