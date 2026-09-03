@@ -30,6 +30,10 @@ function csp(): string {
     "style-src 'self' 'unsafe-inline'",
     `connect-src ${connect}`,
     "img-src 'self' data: blob: https:",
+    // Read-aloud plays TTS audio through a blob: URL (both the MediaSource and
+    // plain-<audio> paths); without this it falls back to default-src 'self',
+    // which silently blocks the blob and surfaces as "no supported source".
+    "media-src 'self' blob:",
     "font-src 'self' data:",
     "worker-src 'self' blob:",
     "object-src 'none'",

@@ -88,11 +88,12 @@ export const ask = browserAction(async (ctx, request) => {
       userName: context.userName,
       todayIso: new Date().toISOString().slice(0, 10),
       platformNote: undefined,
+      ...(context.answerLanguage === undefined ? {} : { answerLanguage: context.answerLanguage }),
     },
     context.skills,
     context.memories,
   );
-  const messages = toAnthropicMessages(context.messages, context.summary);
+  const messages = toAnthropicMessages(context.messages, context.summary, context.answerLanguage);
 
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {

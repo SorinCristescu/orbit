@@ -1,6 +1,6 @@
 "use client";
 
-import { EyeOff, Menu, PanelLeftOpen, PauseCircle, Trash2 } from "lucide-react";
+import { EyeOff, Menu, PanelLeftOpen, PauseCircle, Sparkles, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Id } from "@orbit/backend/dataModel";
 import type { ModelId } from "@orbit/backend/models";
@@ -19,7 +19,7 @@ import { ErrorState } from "./state/ErrorState";
 import { Spinner } from "./state/Spinner";
 import { useHotkey, MOD_LABEL } from "./hooks/useHotkey";
 import { useImageUpload, type ImageBlock } from "./hooks/useImageUpload";
-import { useSpeech } from "./hooks/useSpeech";
+import { useReadAloudPreference, useSpeech } from "./hooks/useSpeech";
 import { useTranscribe } from "./hooks/useTranscribe";
 import { messageText } from "./hooks/useMessages";
 import { useMessages, useMessageActions } from "./hooks/useMessages";
@@ -53,6 +53,9 @@ export function AppShell({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [pendingText, setPendingText] = useState<string | null>(null);
+  // Skills chosen before a thread exists. A thread row is only worth creating
+  // once there is a message to put in it, so intent is held here until send.
+  const [pendingSkillIds, setPendingSkillIds] = useState<readonly Id<"skills">[]>([]);
   const [attachments, setAttachments] = useState<readonly (PendingImage & { block: ImageBlock })[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const composerRef = useRef<ComposerHandle>(null);
@@ -63,14 +66,19 @@ export function AppShell({
   const pinned = usePinnedThreads();
   const searchResults = useThreadSearch(searchTerm);
   const thread = useThread(threadId);
+  // Thread can vanish out from under us — deleted from another device while open here.
+  // `thread` goes null (not undefined/loading) once that sync lands; leave before the
+  // messages query below re-runs against a now-nonexistent thread and throws.
+  const threadGone = threadId !== null && thread === null;
   const reasoning = useReasoning(threadId);
   const threadActions = useThreadActions();
-  const messages = useMessages(threadId);
+  const messages = useMessages(threadGone ? null : threadId);
   const { stop } = useMessageActions();
   const stream = useSendMessage();
   const upload = useImageUpload();
   const transcribe = useTranscribe();
   const speech = useSpeech();
+  const readAloudPref = useReadAloudPreference();
   const platform = usePlatform();
   const orbitConfig = useOrbitConfig();
   const skills = useSkills();
@@ -81,11 +89,17 @@ export function AppShell({
 
   const model: ModelId = thread?.model ?? user?.preferences.defaultModel ?? "claude-sonnet-5";
 
-  const newThread = useCallback(async () => {
-    const id = await threadActions.create({});
-    onNavigate(id);
+  /**
+   * Deliberately creates nothing: an empty row would show up in the sidebar and
+   * on every other device before it holds a single message. The thread is
+   * created by `send`, which is the first moment it has content to justify it.
+   */
+  const newThread = useCallback(() => {
+    onNavigate(null);
+    setPendingText(null);
+    setPendingSkillIds([]);
     setMobileNavOpen(false);
-  }, [threadActions, onNavigate]);
+  }, [onNavigate]);
 
   const send = useCallback(
     async (
@@ -96,7 +110,14 @@ export function AppShell({
     ) => {
       let target = threadId;
       if (target === null) {
-        target = await threadActions.create({});
+        const preferred = pendingSkillIds
+          .map((id) => skills?.find((s) => s._id === id)?.preferredModel)
+          .find((m) => m !== undefined);
+        target = await threadActions.create({
+          ...(pendingSkillIds.length === 0 ? {} : { activeSkillIds: [...pendingSkillIds] }),
+          ...(preferred === undefined ? {} : { model: preferred }),
+        });
+        setPendingSkillIds([]);
         onNavigate(target);
       }
       await stream.send({
@@ -107,7 +128,7 @@ export function AppShell({
         ...(voice === undefined ? {} : { voice }),
       });
     },
-    [threadId, threadActions, onNavigate, stream],
+    [threadId, threadActions, onNavigate, stream, pendingSkillIds, skills],
   );
 
   /** PRD §5 F6: one transcribe path for the composer mic and the hotkey HUD. */
@@ -131,6 +152,16 @@ export function AppShell({
   );
 
   useEffect(() => {
+    if (threadGone) onNavigate(null);
+  }, [threadGone, onNavigate]);
+
+  // Opening an existing thread drops a selection made on the empty screen,
+  // which otherwise reappears as chips belonging to the wrong conversation.
+  useEffect(() => {
+    if (threadId !== null) setPendingSkillIds([]);
+  }, [threadId]);
+
+  useEffect(() => {
     if (platform.dictation === null) return;
     return platform.dictation.onDictation((audio, mode) => {
       void dictate(audio, mode).then((text) => {
@@ -139,37 +170,56 @@ export function AppShell({
     });
   }, [platform, dictate]);
 
-  // PRD §5 F8: chips are the thread's activeSkillIds resolved against the list.
-  const activeSkills = (thread?.activeSkillIds ?? [])
+  // PRD §5 F8: chips are the thread's activeSkillIds resolved against the list —
+  // or, before the thread exists, the pending selection.
+  const activeSkillIds = threadId === null ? pendingSkillIds : (thread?.activeSkillIds ?? []);
+  const activeSkills = activeSkillIds
     .map((id) => skills?.find((s) => s._id === id))
     .filter((s): s is NonNullable<typeof s> => s !== undefined)
     .map((s) => ({ id: s._id, name: s.slug }));
 
   const setActiveSkills = useCallback(
     (ids: readonly Id<"skills">[]) => {
-      if (threadId !== null) void threadActions.setActiveSkills({ threadId, skillIds: [...ids] });
+      if (threadId === null) setPendingSkillIds(ids);
+      else void threadActions.setActiveSkills({ threadId, skillIds: [...ids] });
     },
     [threadId, threadActions],
+  );
+
+  /**
+   * One activation path for both `/slug` and the empty-state buttons. With no
+   * thread, the skill is set at creation rather than patched in afterwards —
+   * a create-then-configure pair renders once with the thread unscoped.
+   */
+  const runSkill = useCallback(
+    (skillId: Id<"skills">) => {
+      const skill = skills?.find((s) => s._id === skillId);
+      if (skill === undefined) return;
+      // Picking a skill is intent, not content: with no thread yet it is held
+      // locally and applied at creation time, so the row still costs a message.
+      if (!activeSkillIds.includes(skill._id)) setActiveSkills([...activeSkillIds, skill._id]);
+    },
+    [skills, activeSkillIds, setActiveSkills],
   );
 
   const onSlashCommand = useCallback(
     (command: string): boolean => {
       const skill = skills?.find((s) => s.slug === command && s.enabled);
       if (skill === undefined) return false;
-      const current = thread?.activeSkillIds ?? [];
-      if (threadId === null) {
-        // No thread yet: create one so the chip has somewhere to live.
-        void threadActions.create({}).then((id) => {
-          onNavigate(id);
-          void threadActions.setActiveSkills({ threadId: id, skillIds: [skill._id] });
-        });
-      } else if (!current.includes(skill._id)) {
-        setActiveSkills([...current, skill._id]);
-      }
+      runSkill(skill._id);
       return true;
     },
-    [skills, thread, threadId, threadActions, onNavigate, setActiveSkills],
+    [skills, runSkill],
   );
+
+  /**
+   * A disabled skill contributes nothing to the prompt (lib/context.ts filters
+   * on `enabled`), so a button for one would be a silent no-op. Filter here.
+   */
+  const skillButtons = (skills ?? [])
+    .filter((s) => s.enabled && s.buttonLabel !== undefined)
+    .slice(0, 4)
+    .map((s) => ({ id: s._id as string, label: s.buttonLabel ?? s.name }));
 
   const uploadSkill = useCallback(
     async (text: string): Promise<string | null> => {
@@ -232,6 +282,21 @@ export function AppShell({
   useEffect(() => {
     if (speech.error !== null) setNotice(speech.error);
   }, [speech.error]);
+
+  // Read-aloud-on-completion: remember the answer that just finished streaming
+  // and speak it as soon as its now-"complete" row shows up in the live query.
+  const pendingSpeakId = useRef<Id<"messages"> | null>(null);
+  useEffect(() => {
+    if (stream.streamingMessageId !== null) pendingSpeakId.current = stream.streamingMessageId;
+  }, [stream.streamingMessageId]);
+  useEffect(() => {
+    if (!readAloudPref.enabled || pendingSpeakId.current === null) return;
+    const done = messages.results.find((m) => m._id === pendingSpeakId.current);
+    if (done !== undefined && done.status === "complete") {
+      pendingSpeakId.current = null;
+      void speech.speak(messageText(done));
+    }
+  }, [messages.results, readAloudPref.enabled, speech]);
 
   const sendComposer = useCallback(
     async (text: string) => {
@@ -434,6 +499,18 @@ export function AppShell({
             <h1 className="text-fg min-w-0 flex-1 truncate text-sm font-medium">
               {thread?.title ?? "New thread"}
             </h1>
+            {activeSkills.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setActiveSkills([])}
+                className="text-accent max-w-48"
+                aria-label={`Active skills: ${activeSkills.map((s) => s.name).join(", ")}. Clear`}
+              >
+                <Sparkles />
+                <span className="truncate">{activeSkills.map((s) => s.name).join(", ")}</span>
+              </Button>
+            )}
             {thread?.incognito === true && (
               <Button variant="ghost" size="sm" onClick={toggleIncognito} className="text-fg-subtle" aria-label="Incognito thread: leave">
                 <EyeOff /> Incognito
@@ -500,7 +577,12 @@ export function AppShell({
                 <Spinner className="text-fg-subtle" />
               </div>
             ) : (
-              <ThreadEmptyState name={user?.name} onPick={(text) => setPendingText(text)} />
+              <ThreadEmptyState
+                name={user?.name}
+                onPick={(text) => setPendingText(text)}
+                skillButtons={skillButtons}
+                onPickSkill={(id) => runSkill(id as Id<"skills">)}
+              />
             )
           ) : (
             <MessageList
@@ -569,6 +651,18 @@ export function AppShell({
                 void stop({ messageId: stream.streamingMessageId });
             }}
             isStreaming={stream.isStreaming}
+            readAloudEnabled={readAloudPref.enabled}
+            onToggleReadAloud={() => {
+              // Clicking the speaker is also the "stop talking" gesture — waiting
+              // for the current clip to finish is not what the button looks like.
+              speech.stop();
+              pendingSpeakId.current = null;
+              readAloudPref.toggle();
+            }}
+            answerLanguage={threadId === null ? null : (thread?.answerLanguage ?? "auto")}
+            onAnswerLanguageChange={(language) => {
+              if (threadId !== null) void threadActions.setAnswerLanguage({ threadId, language });
+            }}
             autoFocus
             key={threadId ?? "new"}
           />
@@ -610,6 +704,15 @@ export function AppShell({
             onUploadSkill: uploadSkill,
             onRevertSkill: (id) => void skillActions.revert({ skillId: id }),
             onToggleSkill: (id, enabled) => void skillActions.setEnabled({ skillId: id, enabled }),
+            onSetSkillButton: async (id, label) => {
+              try {
+                await skillActions.setButton({ skillId: id, label });
+                return null;
+              } catch (error) {
+                const data = (error as { data?: { message?: string } }).data;
+                return data?.message ?? "Could not update that button.";
+              }
+            },
             onDeleteSkill: (id) => void skillActions.remove({ skillId: id }),
             onDeleteMemory: (id) => void memoryActions.remove({ memoryId: id }),
           }}

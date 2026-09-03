@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internalQuery } from "../_generated/server.js";
 import type { Doc } from "../_generated/dataModel.js";
 import { modelId } from "../model/ids.js";
+import { answerLanguage } from "../model/languages.js";
 
 /**
  * One read for everything a generation needs: thread, model, replayable
@@ -14,6 +15,7 @@ export const forGeneration = internalQuery({
     model: modelId,
     summary: v.optional(v.string()),
     userName: v.optional(v.string()),
+    answerLanguage: v.optional(answerLanguage),
     messages: v.array(
       v.object({
         role: v.union(v.literal("user"), v.literal("assistant")),
@@ -89,6 +91,7 @@ export const forGeneration = internalQuery({
     return {
       model: thread.model,
       ...(thread.summary === undefined ? {} : { summary: thread.summary }),
+      ...(thread.answerLanguage === undefined ? {} : { answerLanguage: thread.answerLanguage }),
       ...(user?.name === undefined ? {} : { userName: user.name }),
       messages,
       skills,

@@ -32,6 +32,7 @@ export function useThreadActions() {
     setActiveSkills: useMutation(api.threads.setActiveSkills),
     setIncognito: useMutation(api.threads.setIncognito),
     setDraft: useMutation(api.threads.setDraft),
+    setAnswerLanguage: useMutation(api.threads.setAnswerLanguage),
     remove: useMutation(api.threads.remove),
   };
 }

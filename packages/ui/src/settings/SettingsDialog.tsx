@@ -23,6 +23,7 @@ export interface SkillRow {
   readonly enabled: boolean;
   readonly autoActivate: boolean;
   readonly hasPreviousVersion: boolean;
+  readonly buttonLabel?: string;
 }
 
 export interface MemoryRow {
@@ -38,6 +39,8 @@ export interface LibraryProps {
   readonly onUploadSkill: (text: string) => Promise<string | null>;
   readonly onRevertSkill: (id: Id<"skills">) => void;
   readonly onToggleSkill: (id: Id<"skills">, enabled: boolean) => void;
+  /** `null` unpins. Resolves to an error message to show, or null on success. */
+  readonly onSetSkillButton: (id: Id<"skills">, label: string | null) => Promise<string | null>;
   readonly onDeleteSkill: (id: Id<"skills">) => void;
   readonly onDeleteMemory: (id: Id<"memories">) => void;
 }
@@ -152,21 +155,6 @@ export function SettingsDialog({
               />
             </Field>
 
-            <label className="flex items-center justify-between gap-4">
-              <span>
-                <span className="text-fg block text-sm">Read answers aloud</span>
-                <span className="text-fg-subtle block text-xs">
-                  Autoplay when an answer completes.
-                </span>
-              </span>
-              <input
-                type="checkbox"
-                checked={draft.ttsAutoplay}
-                onChange={(e) => setDraft({ ...draft, ttsAutoplay: e.target.checked })}
-                className="accent-accent size-4"
-              />
-            </label>
-
             <HotkeysSection keymap={draft.hotkeys} onChange={(hotkeys) => setDraft({ ...draft, hotkeys })} />
 
             <SkillsSection {...library} />
@@ -241,10 +229,11 @@ function SegmentedGroup<T extends string>({
 }
 
 /** PRD §5 F8: upload, version, revert, enable. Synced because it lives in Convex. */
-function SkillsSection({ skills, onUploadSkill, onRevertSkill, onToggleSkill, onDeleteSkill }: LibraryProps) {
+function SkillsSection({ skills, onUploadSkill, onRevertSkill, onToggleSkill, onSetSkillButton, onDeleteSkill }: LibraryProps) {
   const input = useRef<HTMLInputElement>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const pinnedCount = (skills ?? []).filter((s) => s.buttonLabel !== undefined).length;
 
   const pick = async (file: File | undefined) => {
     if (file === undefined) return;
@@ -264,22 +253,29 @@ function SkillsSection({ skills, onUploadSkill, onRevertSkill, onToggleSkill, on
       ) : (
         <ul className="border-border divide-border divide-y rounded-lg border">
           {skills.map((s) => (
-            <li key={s._id} className="flex items-center gap-2 px-3 py-2">
-              <input type="checkbox" checked={s.enabled} onChange={(e) => onToggleSkill(s._id, e.target.checked)} aria-label={`Enable ${s.name}`} className="accent-accent size-4" />
-              <div className="min-w-0 flex-1">
-                <p className="text-fg truncate text-sm">
-                  /{s.slug} <span className="text-fg-subtle text-xs">v{s.version}{s.autoActivate ? " · auto" : ""}</span>
-                </p>
-                <p className="text-fg-subtle truncate text-xs">{s.description}</p>
-              </div>
-              {s.hasPreviousVersion && (
-                <Button variant="ghost" size="iconSm" aria-label={`Revert ${s.name}`} onClick={() => onRevertSkill(s._id)}>
-                  <RotateCcw />
+            <li key={s._id} className="px-3 py-2">
+              <div className="flex items-center gap-2">
+                <input type="checkbox" checked={s.enabled} onChange={(e) => onToggleSkill(s._id, e.target.checked)} aria-label={`Enable ${s.name}`} className="accent-accent size-4" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-fg truncate text-sm">
+                    /{s.slug} <span className="text-fg-subtle text-xs">v{s.version}{s.autoActivate ? " · auto" : ""}</span>
+                  </p>
+                  <p className="text-fg-subtle truncate text-xs">{s.description}</p>
+                </div>
+                {s.hasPreviousVersion && (
+                  <Button variant="ghost" size="iconSm" aria-label={`Revert ${s.name}`} onClick={() => onRevertSkill(s._id)}>
+                    <RotateCcw />
+                  </Button>
+                )}
+                <Button variant="ghost" size="iconSm" aria-label={`Delete ${s.name}`} onClick={() => onDeleteSkill(s._id)}>
+                  <Trash2 />
                 </Button>
-              )}
-              <Button variant="ghost" size="iconSm" aria-label={`Delete ${s.name}`} onClick={() => onDeleteSkill(s._id)}>
-                <Trash2 />
-              </Button>
+              </div>
+              <SkillButtonRow
+                skill={s}
+                atCap={pinnedCount >= 4}
+                onSet={(label) => onSetSkillButton(s._id, label)}
+              />
             </li>
           ))}
         </ul>
@@ -291,6 +287,86 @@ function SkillsSection({ skills, onUploadSkill, onRevertSkill, onToggleSkill, on
       )}
       {uploadError !== null && <p className="text-danger text-xs">{uploadError}</p>}
     </Field>
+  );
+}
+
+/**
+ * The pin toggle plus its label. Checking it pins immediately under the skill's
+ * own name, so the button exists before you have thought of a label; the input
+ * then renames it. Writes are debounced like the composer draft — one mutation
+ * per keystroke would be a write per character across every device.
+ */
+function SkillButtonRow({
+  skill,
+  atCap,
+  onSet,
+}: {
+  skill: SkillRow;
+  atCap: boolean;
+  onSet: (label: string | null) => Promise<string | null>;
+}) {
+  const pinned = skill.buttonLabel !== undefined;
+  const [label, setLabel] = useState(skill.buttonLabel ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const lastRemote = useRef(skill.buttonLabel ?? "");
+
+  useEffect(() => {
+    const remote = skill.buttonLabel ?? "";
+    if (remote !== lastRemote.current) {
+      lastRemote.current = remote;
+      setLabel(remote);
+    }
+  }, [skill.buttonLabel]);
+
+  // A cap error goes stale the moment a slot frees up elsewhere in the list.
+  useEffect(() => {
+    if (!atCap) setError(null);
+  }, [atCap]);
+
+  useEffect(() => {
+    if (!pinned || label === lastRemote.current) return;
+    const timer = setTimeout(() => {
+      lastRemote.current = label;
+      void onSet(label).then(setError);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [label, pinned, onSet]);
+
+  const toggle = async (checked: boolean) => {
+    setError(null);
+    lastRemote.current = checked ? skill.name : "";
+    setLabel(checked ? skill.name : "");
+    setError(await onSet(checked ? skill.name : null));
+  };
+
+  return (
+    <div className="mt-1.5 flex items-center gap-2 pl-6">
+      <label className="text-fg-subtle flex items-center gap-1.5 text-xs">
+        <input
+          type="checkbox"
+          checked={pinned}
+          disabled={!pinned && (atCap || !skill.enabled)}
+          onChange={(e) => void toggle(e.target.checked)}
+          className="accent-accent size-3.5"
+        />
+        Show as button
+      </label>
+      {pinned && (
+        <input
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          maxLength={24}
+          aria-label={`Button label for ${skill.name}`}
+          placeholder={skill.name}
+          className="border-border bg-canvas text-fg focus:border-border-strong min-w-0 flex-1 rounded-md border px-2 py-1 text-xs outline-none focus:ring-2 focus:ring-(--ring)"
+        />
+      )}
+      {!pinned && atCap && <span className="text-fg-subtle text-xs">4 buttons max</span>}
+      {!pinned && !atCap && !skill.enabled && (
+        <span className="text-fg-subtle text-xs">Enable it first</span>
+      )}
+      {error !== null && <span className="text-danger text-xs">{error}</span>}
+    </div>
   );
 }
 

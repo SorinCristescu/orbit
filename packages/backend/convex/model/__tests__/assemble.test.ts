@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildSystem, SCREENSHOT_DIRECTIVE, toAnthropicMessages } from "../assemble.js";
+import {
+  buildPersonaBlock,
+  buildSystem,
+  SCREENSHOT_DIRECTIVE,
+  toAnthropicMessages,
+} from "../assemble.js";
 
 const persona = { userName: "Sorin", todayIso: "2026-08-23", platformNote: undefined };
 
@@ -121,5 +126,86 @@ describe("toAnthropicMessages", () => {
       { type: "text", text: "in Romanian please" },
     ]);
     expect(out[1]?.content).toEqual([{ type: "text", text: "Sigur." }]);
+  });
+});
+
+describe("answer language — per-thread output language override", () => {
+  const mirrorLine = "Reply in the language the user used";
+  const last = (language?: "auto" | "ro" | "pt") =>
+    buildSystem(
+      { ...persona, ...(language === undefined ? {} : { answerLanguage: language }) },
+      [],
+      [],
+    ).at(-1)?.text ?? "";
+
+  it("keeps the mirror-language rule when no language is chosen", () => {
+    expect(buildPersonaBlock(persona)).toContain(mirrorLine);
+    expect(buildPersonaBlock({ ...persona, answerLanguage: "auto" })).toContain(mirrorLine);
+    // Auto must add no extra block at all, or every thread pays for the default.
+    expect(buildSystem(persona, [], [])).toHaveLength(1);
+  });
+
+  it("drops the mirror rule from the persona once a language is chosen", () => {
+    // Two competing language rules would leave the model to pick a winner.
+    expect(buildPersonaBlock({ ...persona, answerLanguage: "pt" })).not.toContain(mirrorLine);
+  });
+
+  it("puts the language directive in the final block, closest to the conversation", () => {
+    const blocks = buildSystem({ ...persona, answerLanguage: "pt" }, [{ name: "S", body: "b" }], ["m"]);
+    expect(blocks).toHaveLength(4);
+    expect(blocks.at(-1)?.text).toContain("Portuguese");
+  });
+
+  it("overrides the user's language and the thread's earlier replies", () => {
+    // The actual failure: a Romanian question in a Romanian thread still pulled
+    // Romanian answers, because nothing said the instruction outranks momentum.
+    const text = last("pt");
+    expect(text).toContain("regardless");
+    expect(text).toContain("earlier");
+  });
+
+  it("keeps code and technical terms in English whatever the answer language", () => {
+    expect(last("pt")).toContain("English");
+  });
+
+  it("leaves the cached persona prefix untouched by the directive", () => {
+    // The language block is last and uncached, so skills stay cacheable.
+    const blocks = buildSystem({ ...persona, answerLanguage: "pt" }, [{ name: "S", body: "b" }], []);
+    expect(blocks[1]?.cache_control).toEqual({ type: "ephemeral" });
+    expect(blocks.at(-1)?.cache_control).toBeUndefined();
+  });
+});
+
+describe("answer language — the per-turn reminder that actually holds", () => {
+  const romanianThread = [
+    { role: "user" as const, blocks: [{ type: "text" as const, text: "spune ceva" }] },
+    { role: "assistant" as const, blocks: [{ type: "text" as const, text: "Salut, Sorin!" }] },
+    { role: "user" as const, blocks: [{ type: "text" as const, text: "Care este capitala Frantei?" }] },
+  ];
+
+  it("adds nothing when the language is auto", () => {
+    const plain = toAnthropicMessages(romanianThread, undefined);
+    expect(toAnthropicMessages(romanianThread, undefined, "auto")).toEqual(plain);
+    expect(toAnthropicMessages(romanianThread, undefined, undefined)).toEqual(plain);
+  });
+
+  it("puts the reminder on the last user turn, where nothing outranks it", () => {
+    // The real failure: a system-prompt rule sits before the whole
+    // conversation, so a thread full of Romanian answers won it.
+    const messages = toAnthropicMessages(romanianThread, undefined, "pt");
+    const last = messages.at(-1);
+    expect(last?.role).toBe("user");
+    const text = (last?.content as { type: string; text?: string }[])
+      .map((b) => b.text ?? "")
+      .join(" ");
+    expect(text).toContain("Portuguese");
+    // The user's own words must survive alongside the reminder.
+    expect(text).toContain("Care este capitala Frantei?");
+  });
+
+  it("leaves earlier turns untouched so the replayed history stays honest", () => {
+    const messages = toAnthropicMessages(romanianThread, undefined, "pt");
+    const first = (messages[0]?.content as { text?: string }[]).map((b) => b.text ?? "").join(" ");
+    expect(first).toBe("spune ceva");
   });
 });

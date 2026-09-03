@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowUp, Camera, Mic, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, Camera, Mic, Paperclip, Square, Volume2, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { ModelId } from "@orbit/backend/models";
+import type { AnswerLanguage } from "@orbit/backend/languages";
 import { cn } from "../lib/cn";
 import { Button } from "../components/ui/Button";
 import { Tooltip } from "../components/ui/Tooltip";
@@ -13,6 +14,7 @@ import type { RecordedAudio } from "../platform/types";
 import { usePlatform } from "../platform/context";
 import { ModelPicker } from "./ModelPicker";
 import { ReasoningPicker, type Effort, type Thinking } from "./ReasoningPicker";
+import { LanguagePicker } from "./LanguagePicker";
 import { SkillChips, type ActiveSkill } from "./SkillChips";
 
 const MAX_HEIGHT_PX = 320;
@@ -52,6 +54,10 @@ export function Composer({
   isStreaming,
   disabled,
   autoFocus,
+  readAloudEnabled,
+  onToggleReadAloud,
+  answerLanguage,
+  onAnswerLanguageChange,
 }: {
   ref?: Ref<ComposerHandle>;
   /** The thread's synced draft. Local edits flow back through onDraftChange, debounced. */
@@ -81,6 +87,12 @@ export function Composer({
   isStreaming: boolean;
   disabled?: boolean;
   autoFocus?: boolean;
+  /** Per-device: whether an answer is read aloud automatically when it completes. */
+  readAloudEnabled: boolean;
+  onToggleReadAloud: () => void;
+  /** Per-thread answer language; null before a thread exists to store it on. */
+  answerLanguage: AnswerLanguage | null;
+  onAnswerLanguageChange: (language: AnswerLanguage) => void;
 }) {
   const [value, setValue] = useState(draft);
   const [transcribing, setTranscribing] = useState(false);
@@ -241,6 +253,9 @@ export function Composer({
                 onChange={onReasoningChange}
               />
             )}
+            {answerLanguage !== null && (
+              <LanguagePicker value={answerLanguage} onChange={onAnswerLanguageChange} />
+            )}
 
             <div className="flex-1" />
 
@@ -263,6 +278,18 @@ export function Composer({
             <Tooltip content="Attach file">
               <Button variant="ghost" size="iconSm" aria-label="Attach file" disabled>
                 <Paperclip />
+              </Button>
+            </Tooltip>
+
+            <Tooltip content={readAloudEnabled ? "Read answers aloud: on for this device" : "Read answers aloud"}>
+              <Button
+                variant={readAloudEnabled ? "primary" : "ghost"}
+                size="iconSm"
+                aria-label={readAloudEnabled ? "Turn off read aloud" : "Turn on read aloud"}
+                aria-pressed={readAloudEnabled}
+                onClick={onToggleReadAloud}
+              >
+                {readAloudEnabled ? <Volume2 /> : <VolumeX />}
               </Button>
             </Tooltip>
 

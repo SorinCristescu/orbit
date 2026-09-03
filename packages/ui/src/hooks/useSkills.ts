@@ -13,6 +13,7 @@ export function useSkillActions() {
     upload: useAction(api.skills.upload),
     revert: useMutation(api.skills.revert),
     setEnabled: useMutation(api.skills.setEnabled),
+    setButton: useMutation(api.skills.setButton),
     remove: useMutation(api.skills.remove),
   };
 }

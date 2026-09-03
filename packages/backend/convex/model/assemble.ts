@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { englishNameFor, type AnswerLanguage } from "./languages.js";
 
 /**
  * PRD §6.4 — block order is load-bearing, not cosmetic. Prompt caching is a
@@ -10,6 +11,8 @@ export interface PersonaInput {
   readonly userName: string | undefined;
   readonly todayIso: string;
   readonly platformNote: string | undefined;
+  /** Per-thread override; absent or "auto" keeps the mirror-the-user default. */
+  readonly answerLanguage?: AnswerLanguage;
 }
 
 export interface SkillInput {
@@ -21,16 +24,45 @@ export interface SkillInput {
 export const SCREENSHOT_DIRECTIVE = `Analyse the attached screenshot. If it contains a question, an exercise, a quiz, a coding problem, an error message, a stack trace, or a failing test — solve it directly and completely, showing the reasoning that matters and the final answer clearly. If it is a UI, a document, or a diagram with no explicit question — describe what it is and state the single most useful next action. Answer in the language of the content. Never say "I see a screenshot".`;
 
 export function buildPersonaBlock(input: PersonaInput): string {
+  // Exactly one language rule, ever: shipping the mirror rule alongside an
+  // explicit target leaves the model to decide which one wins. When a language
+  // is chosen the rule moves to its own block at the very end (see
+  // buildLanguageBlock) — mid-persona it lost to the thread's own momentum.
+  const mirrors = englishNameFor(input.answerLanguage ?? "auto") === null;
   const lines = [
     "You are Orbit, a keyboard-driven personal assistant for a senior software engineer.",
     "You are reached by global hotkey from anywhere on the user's machine, so answers are read in a small window: lead with the answer, keep prose tight, and never pad.",
-    "The user is bilingual Romanian/English and code-switches mid-sentence. Reply in the language the user used; for a mixed message, follow the dominant language and leave technical terms in English.",
+    ...(mirrors
+      ? [
+          "The user is bilingual Romanian/English and code-switches mid-sentence. Reply in the language the user used; for a mixed message, follow the dominant language and leave technical terms in English.",
+        ]
+      : []),
     `Today is ${input.todayIso}.`,
     "If the user states a durable fact about themselves, their stack, preferences or projects that would help future conversations, end your answer with one final line exactly of the form [[remember: <the fact, one sentence>]]. At most one per answer, and never for transient details.",
   ];
   if (input.userName !== undefined) lines.push(`The user's name is ${input.userName}.`);
   if (input.platformNote !== undefined) lines.push(input.platformNote);
   return lines.join("\n");
+}
+
+/**
+ * The chosen output language, as the final system block.
+ *
+ * Position and force are both load-bearing. Buried mid-persona and phrased as a
+ * preference, this lost to the conversation's own momentum: a Romanian question
+ * in a thread of Romanian answers still came back in Romanian. Last block, and
+ * explicitly outranking both the question's language and the thread's earlier
+ * replies, is what actually holds.
+ */
+export function buildLanguageBlock(language: AnswerLanguage | undefined): string | null {
+  const chosen = englishNameFor(language ?? "auto");
+  if (chosen === null) return null;
+  return [
+    "# Output language",
+    "",
+    `Write every answer in ${chosen}. This applies regardless of the language the user writes in, and regardless of the language of your earlier replies in this conversation — a question in another language still gets a ${chosen} answer.`,
+    `Keep code, identifiers, commands, file paths and established technical terms in English; write the prose around them in ${chosen}.`,
+  ].join("\n");
 }
 
 export function buildSkillsBlock(skills: readonly SkillInput[]): string | null {
@@ -77,6 +109,13 @@ export function buildSystem(
     blocks.push({ type: "text", text: memoriesBlock });
   }
 
+  // Last, and deliberately uncached: recency is what makes it stick, and it
+  // sits after the volatile memories block so the cached prefix is unaffected.
+  const languageBlock = buildLanguageBlock(persona.answerLanguage);
+  if (languageBlock !== null) {
+    blocks.push({ type: "text", text: languageBlock });
+  }
+
   return blocks;
 }
 
@@ -101,6 +140,7 @@ export interface StoredMessage {
 export function toAnthropicMessages(
   stored: readonly StoredMessage[],
   summary: string | undefined,
+  answerLanguage?: AnswerLanguage,
 ): Anthropic.MessageParam[] {
   const messages: Anthropic.MessageParam[] = [];
 
@@ -141,6 +181,29 @@ export function toAnthropicMessages(
     // A row with only a thinking block, or an errored assistant turn, has
     // nothing to replay. Sending an empty content array is a 400.
     if (content.length > 0) messages.push({ role: message.role, content });
+  }
+
+  // The language rule rides on the last user turn, the same way
+  // SCREENSHOT_DIRECTIVE does. In the system prompt it sat before the whole
+  // conversation and lost: a thread of Romanian answers kept pulling the next
+  // one back to Romanian. Nothing outranks the final user turn.
+  const chosen = englishNameFor(answerLanguage ?? "auto");
+  if (chosen !== null) {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i];
+      if (message?.role !== "user" || !Array.isArray(message.content)) continue;
+      messages[i] = {
+        role: "user",
+        content: [
+          ...message.content,
+          {
+            type: "text",
+            text: `[Answer this in ${chosen}. Not in the language of this message, and not in the language of the previous replies — in ${chosen}. Keep code and technical terms in English.]`,
+          },
+        ],
+      };
+      break;
+    }
   }
 
   return messages;

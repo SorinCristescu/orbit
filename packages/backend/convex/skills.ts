@@ -5,6 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel.js";
 import { parseSkillFile } from "./lib/frontmatter.js";
 import { requireUser } from "./lib/identity.js";
 import { modelId } from "./model/ids.js";
+import { canPin, normalizeLabel } from "./model/buttons.js";
 
 const skillShape = v.object({
   _id: v.id("skills"),
@@ -17,6 +18,7 @@ const skillShape = v.object({
   autoActivate: v.boolean(),
   preferredModel: v.optional(modelId),
   hasPreviousVersion: v.boolean(),
+  buttonLabel: v.optional(v.string()),
 });
 
 function publicShape(s: Doc<"skills">) {
@@ -31,6 +33,7 @@ function publicShape(s: Doc<"skills">) {
     autoActivate: s.autoActivate,
     ...(s.preferredModel === undefined ? {} : { preferredModel: s.preferredModel }),
     hasPreviousVersion: s.previousBody !== undefined,
+    ...(s.buttonLabel === undefined ? {} : { buttonLabel: s.buttonLabel }),
   };
 }
 
@@ -151,6 +154,44 @@ export const setEnabled = mutation({
   handler: async (ctx, { skillId, enabled }) => {
     await owned(ctx, skillId);
     await ctx.db.patch(skillId, { enabled });
+    return null;
+  },
+});
+
+/**
+ * Pin a skill to the empty-state buttons, or unpin it with `label: null`.
+ *
+ * The cap is enforced here, not in the UI: two devices could otherwise pin a
+ * fifth simultaneously. A Convex mutation is a serializable transaction, so
+ * reading the user's skills through an index puts that range in the read set —
+ * a concurrent pin re-executes against the committed state and sees the cap.
+ * The read must go through `withIndex`; a `.filter()` scan would put every
+ * skill row in the read set and make unrelated edits conflict.
+ */
+export const setButton = mutation({
+  args: { skillId: v.id("skills"), label: v.union(v.string(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { skillId, label }) => {
+    const skill = await owned(ctx, skillId);
+    const next = normalizeLabel(label, skill.name);
+
+    if (next !== null && skill.buttonLabel === undefined) {
+      const siblings = await ctx.db
+        .query("skills")
+        .withIndex("by_user_slug", (q) => q.eq("userId", skill.userId))
+        .collect();
+      const pinned = siblings.filter(
+        (s) => s.buttonLabel !== undefined && s._id !== skillId,
+      ).length;
+      if (!canPin(pinned, false)) {
+        throw new ConvexError({
+          code: "PIN_LIMIT",
+          message: "Four buttons is the maximum. Unpin one first.",
+        });
+      }
+    }
+
+    await ctx.db.patch(skillId, { buttonLabel: next ?? undefined });
     return null;
   },
 });

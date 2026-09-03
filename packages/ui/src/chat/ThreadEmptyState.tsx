@@ -1,8 +1,11 @@
 "use client";
 
-import { Camera, Command, Keyboard, Mic } from "lucide-react";
+import { Camera, Command, Keyboard, Mic, Sparkles } from "lucide-react";
 import { MOD_LABEL } from "../hooks/useHotkey";
 import { usePlatform } from "../platform/context";
+
+const CARD_CLASS =
+  "border-border bg-raised hover:border-border-strong hover:bg-hover flex items-center gap-2 rounded-xl border px-3.5 py-3 text-left text-sm transition-colors duration-(--duration-base) ease-(--ease-orbit)";
 
 const SUGGESTIONS = [
   "Review this diff for production readiness",
@@ -11,34 +14,64 @@ const SUGGESTIONS = [
   "Rewrite this in idiomatic TypeScript",
 ];
 
-/** PRD §7: greeting, four suggestion cards, and a visible hotkey legend. */
+export interface SkillButton {
+  readonly id: string;
+  readonly label: string;
+}
+
+/**
+ * PRD §7: greeting, four cards, and a visible hotkey legend.
+ *
+ * The cards are pinned skills when there are any — a card that configures the
+ * thread beats a card that types a sentence into it. The hardcoded suggestions
+ * stay as the cold-start fallback, so a fresh account still sees something.
+ */
 export function ThreadEmptyState({
   name,
   onPick,
+  skillButtons = [],
+  onPickSkill,
 }: {
   name: string | undefined;
   onPick: (text: string) => void;
+  skillButtons?: readonly SkillButton[];
+  onPickSkill?: (id: string) => void;
 }) {
   const platform = usePlatform();
+  const showSkills = skillButtons.length > 0 && onPickSkill !== undefined;
 
   return (
     <div className="mx-auto flex w-full max-w-(--container-content) flex-1 flex-col justify-center px-4 py-10 sm:px-6">
       <h1 className="text-fg text-2xl font-semibold tracking-tight">
         {name === undefined ? "Ready when you are." : `Ready when you are, ${name.split(" ")[0]}.`}
       </h1>
-      <p className="text-fg-muted mt-1 text-sm">Ask anything, or start from one of these.</p>
+      <p className="text-fg-muted mt-1 text-sm">
+        {showSkills ? "Ask anything, or start in one of your skills." : "Ask anything, or start from one of these."}
+      </p>
 
       <div className="mt-6 grid gap-2 sm:grid-cols-2">
-        {SUGGESTIONS.map((suggestion) => (
-          <button
-            key={suggestion}
-            type="button"
-            onClick={() => onPick(suggestion)}
-            className="border-border bg-raised hover:border-border-strong hover:bg-hover rounded-xl border px-3.5 py-3 text-left text-sm transition-colors duration-(--duration-base) ease-(--ease-orbit)"
-          >
-            {suggestion}
-          </button>
-        ))}
+        {showSkills
+          ? skillButtons.map((skill) => (
+              <button
+                key={skill.id}
+                type="button"
+                onClick={() => onPickSkill(skill.id)}
+                className={CARD_CLASS}
+              >
+                <Sparkles className="text-accent size-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{skill.label}</span>
+              </button>
+            ))
+          : SUGGESTIONS.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                onClick={() => onPick(suggestion)}
+                className={CARD_CLASS}
+              >
+                {suggestion}
+              </button>
+            ))}
       </div>
 
       <dl className="text-fg-subtle mt-8 flex flex-wrap gap-x-5 gap-y-2 text-xs">

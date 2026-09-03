@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { modelId } from "./model/ids.js";
 import { effortLevel, thinkingMode } from "./model/reasoning.js";
+import { answerLanguage } from "./model/languages.js";
 
 /**
  * PRD §4 verbatim, with three additions the PRD's prose requires but its code
@@ -55,6 +56,8 @@ export default defineSchema({
     // Unset means "use the per-model default" (see model/reasoning.ts).
     thinking: v.optional(thinkingMode),
     effort: v.optional(effortLevel),
+    // The language answers come back in. Unset means "mirror the user".
+    answerLanguage: v.optional(answerLanguage),
     // PRD §6.5: per-thread flag that skips memory extraction.
     incognito: v.optional(v.boolean()),
     // Unsent composer text, synced so a draft started on one device can be
@@ -129,6 +132,9 @@ export default defineSchema({
     checksum: v.string(),
     // PRD §5 F8: previous body retained for one version so a revert is possible.
     previousBody: v.optional(v.string()),
+    // Set ⇒ this skill shows as a button on the empty state, with this label.
+    // One field rather than a boolean plus a label, which could disagree.
+    buttonLabel: v.optional(v.string()),
   })
     .index("by_user_slug", ["userId", "slug"])
     .index("by_user_enabled", ["userId", "enabled"]),

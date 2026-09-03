@@ -5,6 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel.js";
 import { requireOwnedThread, requireUser } from "./lib/identity.js";
 import { DEFAULT_MODEL, modelId } from "./model/ids.js";
 import { defaultReasoningFor, effortLevel, thinkingMode } from "./model/reasoning.js";
+import { answerLanguage } from "./model/languages.js";
 
 const threadShape = v.object({
   _id: v.id("threads"),
@@ -23,6 +24,7 @@ const threadShape = v.object({
   draft: v.optional(v.string()),
   thinking: v.optional(thinkingMode),
   effort: v.optional(effortLevel),
+  answerLanguage: v.optional(answerLanguage),
 });
 
 export const create = mutation({
@@ -30,6 +32,9 @@ export const create = mutation({
     title: v.optional(v.string()),
     model: v.optional(modelId),
     incognito: v.optional(v.boolean()),
+    // Set at creation so a skill-scoped thread is never briefly unscoped: a
+    // create-then-configure pair renders once without the skill in between.
+    activeSkillIds: v.optional(v.array(v.id("skills"))),
   },
   returns: v.id("threads"),
   handler: async (ctx, args) => {
@@ -39,13 +44,25 @@ export const create = mutation({
       // Replaced by generateTitle after the first exchange (PRD §4).
       title: args.title ?? "New thread",
       model: args.model ?? user.preferences.defaultModel ?? DEFAULT_MODEL,
-      activeSkillIds: [],
+      activeSkillIds: args.activeSkillIds ?? [],
       pinned: false,
       archived: false,
       lastMessageAt: Date.now(),
       tokenTotals: { input: 0, output: 0, cacheRead: 0 },
       ...(args.incognito === undefined ? {} : { incognito: args.incognito }),
     });
+  },
+});
+
+/** Per-thread answer language, so one thread can be Romanian and the next English. */
+export const setAnswerLanguage = mutation({
+  args: { threadId: v.id("threads"), language: answerLanguage },
+  returns: v.null(),
+  handler: async (ctx, { threadId, language }) => {
+    const user = await requireUser(ctx);
+    await requireOwnedThread(ctx, threadId, user._id);
+    await ctx.db.patch(threadId, { answerLanguage: language });
+    return null;
   },
 });
 
