@@ -37,7 +37,7 @@ import { useSkillActions, useSkills } from "./hooks/useSkills";
 import { useMemoryActions, useMemories } from "./hooks/useMemories";
 import type { Message } from "./hooks/useMessages";
 import { MODELS } from "./chat/ModelPicker";
-import { usePlatform } from "./platform/context";
+import { useOrbitConfig, usePlatform } from "./platform/context";
 import type { CapturedImage, RecordedAudio } from "./platform/types";
 
 export function AppShell({
@@ -72,6 +72,7 @@ export function AppShell({
   const transcribe = useTranscribe();
   const speech = useSpeech();
   const platform = usePlatform();
+  const orbitConfig = useOrbitConfig();
   const skills = useSkills();
   const skillActions = useSkillActions();
   const memories = useMemories();
@@ -352,6 +353,7 @@ export function AppShell({
     actions: threadActionHandlers,
     onNewThread: () => void newThread(),
     onOpenSettings: () => setSettingsOpen(true),
+    onSignOut: () => void orbitConfig.signOut(),
     onSearchChange: setSearchTerm,
     searchTerm,
   };

@@ -69,5 +69,7 @@ export interface PlatformCapabilities {
 export interface OrbitConfig {
   readonly convexSiteUrl: string;
   readonly getAuthToken: () => Promise<string | null>;
+  /** Ends the session for this shell: Clerk on web, the safeStorage token on desktop. */
+  readonly signOut: () => Promise<void>;
   readonly defaultModel: ModelId;
 }

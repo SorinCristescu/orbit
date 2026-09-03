@@ -1,6 +1,6 @@
 "use client";
 
-import { ClerkProvider, useAuth } from "@clerk/nextjs";
+import { ClerkProvider, useAuth, useClerk } from "@clerk/nextjs";
 import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
 import { useCallback, useMemo, type ReactNode } from "react";
@@ -10,20 +10,23 @@ const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL ?? "");
 
 function OrbitConfigProvider({ children }: { children: ReactNode }) {
   const { getToken } = useAuth();
+  const clerk = useClerk();
 
   /**
    * PRD §3.1: the browser gets a short-lived Clerk JWT, never a provider key.
    * The `convex` template name must match `applicationID` in auth.config.ts.
    */
   const getAuthToken = useCallback(async () => getToken({ template: "convex" }), [getToken]);
+  const signOut = useCallback(() => clerk.signOut({ redirectUrl: "/sign-in" }), [clerk]);
 
   const config = useMemo<OrbitConfig>(
     () => ({
       convexSiteUrl: process.env.NEXT_PUBLIC_CONVEX_SITE_URL ?? "",
       getAuthToken,
+      signOut,
       defaultModel: "claude-sonnet-5",
     }),
-    [getAuthToken],
+    [getAuthToken, signOut],
   );
 
   return (

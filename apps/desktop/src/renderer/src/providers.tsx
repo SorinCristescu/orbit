@@ -12,6 +12,7 @@ function Config({ children }: { children: ReactNode }) {
     () => ({
       convexSiteUrl: import.meta.env.VITE_CONVEX_SITE_URL,
       getAuthToken,
+      signOut: () => window.orbit.auth.signOut(),
       defaultModel: "claude-sonnet-5",
     }),
     [getAuthToken],
