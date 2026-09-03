@@ -1,12 +1,12 @@
 "use client";
 
-import { EyeOff, Menu, PanelLeftOpen, PauseCircle } from "lucide-react";
+import { EyeOff, Menu, PanelLeftOpen, PauseCircle, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Id } from "@orbit/backend/dataModel";
 import type { ModelId } from "@orbit/backend/models";
 import { cn } from "./lib/cn";
 import { Button } from "./components/ui/Button";
-import { Dialog, DialogContent, DialogTitle } from "./components/ui/Dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./components/ui/Dialog";
 import { TooltipProvider } from "./components/ui/Tooltip";
 import { Composer, type ComposerHandle, type PendingImage } from "./chat/Composer";
 import { MessageList } from "./chat/MessageList";
@@ -337,11 +337,23 @@ export function AppShell({
       void threadActions.setPinned({ threadId: t._id, pinned: !t.pinned }),
     onArchive: (t: { _id: Id<"threads"> }) =>
       void threadActions.setArchived({ threadId: t._id, archived: true }),
-    onDelete: (t: { _id: Id<"threads"> }) => {
-      void threadActions.remove({ threadId: t._id }).then(() => {
-        if (t._id === threadId) onNavigate(null);
-      });
-    },
+  };
+
+  // Deletion is deliberate: only from inside the open thread, behind a confirm.
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const deleteThread = async () => {
+    if (threadId === null) return;
+    setDeleting(true);
+    try {
+      await threadActions.remove({ threadId });
+      setConfirmDelete(false);
+      onNavigate(null);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not delete the thread.");
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const sidebarProps = {
@@ -433,7 +445,37 @@ export function AppShell({
             >
               <kbd>{MOD_LABEL}K</kbd>
             </Button>
+            {thread !== undefined && thread !== null && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Delete thread"
+                className="text-fg-subtle hover:text-danger"
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Trash2 />
+              </Button>
+            )}
           </header>
+
+          <Dialog open={confirmDelete} onOpenChange={(open) => !deleting && setConfirmDelete(open)}>
+            <DialogContent className="max-w-sm" showClose={false}>
+              <DialogTitle className="text-fg text-sm font-semibold">Delete this thread?</DialogTitle>
+              <DialogDescription className="text-fg-muted text-sm">
+                “{thread?.title ?? "New thread"}” and every message and screenshot in it will be deleted permanently
+                on all your devices. This cannot be undone.
+              </DialogDescription>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="ghost" onClick={() => setConfirmDelete(false)} disabled={deleting} autoFocus>
+                  Cancel
+                </Button>
+                <Button variant="primary" className="bg-danger hover:bg-danger/90" onClick={() => void deleteThread()} disabled={deleting}>
+                  {deleting && <Spinner className="size-3.5" />}
+                  Delete permanently
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
 
           {threadId === null || messages.results.length === 0 ? (
             messages.status === "LoadingFirstPage" && threadId !== null ? (
