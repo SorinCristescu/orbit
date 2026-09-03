@@ -47,8 +47,12 @@ export function Sidebar({
       aria-label="Threads"
       className={cn("bg-sidebar border-border flex h-full flex-col border-r", className)}
     >
-      {/* --sidebar-inset: extra top room a shell needs (desktop: the traffic lights). */}
-      <div className="flex items-center gap-1 px-3 pb-2 pt-[calc(0.75rem+var(--sidebar-inset,0px))]">
+      {/* One title band across the window (data-titlebar drags on desktop);
+          --traffic-lights-inset keeps the leftmost controls clear of macOS's buttons. */}
+      <div
+        data-titlebar
+        className="flex h-11 shrink-0 items-center gap-1 pr-3 pl-[calc(0.75rem+var(--traffic-lights-inset,0px))]"
+      >
         <span className="text-fg flex-1 text-sm font-semibold tracking-tight">Orbit</span>
         {onCollapse !== undefined && (
           <Tooltip content="Collapse sidebar" shortcut={`${MOD_LABEL}\\`}>

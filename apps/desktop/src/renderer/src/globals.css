@@ -1,13 +1,24 @@
 @import "@orbit/ui/theme.css";
 @source "../../../../../packages/ui/src";
 
-/* Frameless titlebar on macOS: the top strip drags the window, and the
-   sidebar starts 10px lower so nothing sits under the traffic lights. */
+/* Frameless window (PRD §7). The title band is whatever carries data-titlebar:
+   it drags the window, its controls do not. --traffic-lights-inset keeps the
+   leftmost header controls clear of the macOS buttons at x=14..66, and drops
+   to 0 in full screen, where macOS hides them. */
 :root {
-  --sidebar-inset: 10px;
+  --traffic-lights-inset: 78px;
 }
-.titlebar-drag {
+:root[data-fullscreen] {
+  --traffic-lights-inset: 0px;
+}
+[data-titlebar] {
   -webkit-app-region: drag;
+}
+[data-titlebar] button,
+[data-titlebar] input,
+[data-titlebar] a,
+[data-titlebar] [role="button"] {
+  -webkit-app-region: no-drag;
 }
 
 /* Quick Ask (PRD §7): heavy blur, 16px radius, no chrome. The window itself is

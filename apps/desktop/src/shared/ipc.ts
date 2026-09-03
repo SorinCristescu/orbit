@@ -116,6 +116,8 @@ export const events = {
   "dictation:result": recordedAudio.extend({ mode: dictationMode }),
   /** Main asks the window to show a thread (Quick Ask → "Open in Orbit"). */
   "navigate": z.object({ threadId: z.string() }),
+  /** macOS hides the traffic lights in full screen; the renderer drops its inset. */
+  "window:fullscreen": z.object({ fullscreen: z.boolean() }),
 } as const satisfies Record<string, z.ZodType>;
 
 export type Event = keyof typeof events;

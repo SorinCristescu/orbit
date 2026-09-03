@@ -12,12 +12,18 @@ function Shell() {
   // Tell main the event listeners exist; queued hotkey results flush now.
   useEffect(() => {
     void window.orbit.app.ready();
-    return window.orbit.app.onNavigate(({ threadId: id }) => setThreadId(id as Id<"threads">));
+    const offNavigate = window.orbit.app.onNavigate(({ threadId: id }) => setThreadId(id as Id<"threads">));
+    const offFullscreen = window.orbit.app.onFullscreen(({ fullscreen }) => {
+      document.documentElement.toggleAttribute("data-fullscreen", fullscreen);
+    });
+    return () => {
+      offNavigate();
+      offFullscreen();
+    };
   }, []);
 
   return (
     <>
-      <div className="titlebar-drag fixed inset-x-0 top-0 z-50 h-7" />
       <AuthLoading>
         <div className="bg-canvas flex h-dvh items-center justify-center">
           <Spinner className="text-fg-subtle" />

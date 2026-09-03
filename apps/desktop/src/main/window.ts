@@ -1,4 +1,5 @@
 import { BrowserWindow, app, session, shell } from "electron";
+import { send } from "./ipc";
 import { join } from "node:path";
 
 const DEV_URL = process.env["ELECTRON_RENDERER_URL"];
@@ -69,6 +70,9 @@ export function createMainWindow(startHidden: boolean): BrowserWindow {
   });
 
   if (!startHidden) win.once("ready-to-show", () => win.show());
+
+  win.on("enter-full-screen", () => send(win, "window:fullscreen", { fullscreen: true }));
+  win.on("leave-full-screen", () => send(win, "window:fullscreen", { fullscreen: false }));
 
   // PRD §5 F11: closing hides; quitting is explicit (tray or ⌘Q).
   win.on("close", (event) => {

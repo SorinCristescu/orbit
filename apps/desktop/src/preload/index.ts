@@ -41,6 +41,7 @@ const orbit = {
     info: () => invoke("app:info"),
     ready: () => invoke("app:ready"),
     onNavigate: (cb: (payload: EventPayload<"navigate">) => void) => on("navigate", cb),
+    onFullscreen: (cb: (payload: EventPayload<"window:fullscreen">) => void) => on("window:fullscreen", cb),
   },
   /** Used only by the Quick Ask page. */
   quickAsk: {

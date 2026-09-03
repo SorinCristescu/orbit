@@ -403,7 +403,14 @@ export function AppShell({
         </Dialog>
 
         <main className="flex min-w-0 flex-1 flex-col">
-          <header className="border-border/60 flex h-12 shrink-0 items-center gap-1 border-b px-2 sm:px-3">
+          <header
+            data-titlebar
+            className={cn(
+              "border-border/60 flex h-11 shrink-0 items-center gap-1 border-b pr-2 pl-2 sm:pr-3",
+              // Sidebar collapsed: this header is now leftmost, so it takes the traffic-lights inset.
+              sidebarOpen ? "sm:pl-3" : "md:pl-[calc(0.5rem+var(--traffic-lights-inset,0px))]",
+            )}
+          >
             <Button
               variant="ghost"
               size="icon"
