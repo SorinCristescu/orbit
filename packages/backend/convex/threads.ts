@@ -35,6 +35,10 @@ export const create = mutation({
     // Set at creation so a skill-scoped thread is never briefly unscoped: a
     // create-then-configure pair renders once without the skill in between.
     activeSkillIds: v.optional(v.array(v.id("skills"))),
+    // Chosen on the empty screen, before there was a thread to store them on.
+    thinking: v.optional(thinkingMode),
+    effort: v.optional(effortLevel),
+    answerLanguage: v.optional(answerLanguage),
   },
   returns: v.id("threads"),
   handler: async (ctx, args) => {
@@ -50,6 +54,9 @@ export const create = mutation({
       lastMessageAt: Date.now(),
       tokenTotals: { input: 0, output: 0, cacheRead: 0 },
       ...(args.incognito === undefined ? {} : { incognito: args.incognito }),
+      ...(args.thinking === undefined ? {} : { thinking: args.thinking }),
+      ...(args.effort === undefined ? {} : { effort: args.effort }),
+      ...(args.answerLanguage === undefined ? {} : { answerLanguage: args.answerLanguage }),
     });
   },
 });

@@ -4,6 +4,8 @@ import { EyeOff, Menu, PanelLeftOpen, PauseCircle, Sparkles, Trash2 } from "luci
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Id } from "@orbit/backend/dataModel";
 import type { ModelId } from "@orbit/backend/models";
+import { defaultReasoningFor } from "@orbit/backend/reasoning";
+import type { AnswerLanguage } from "@orbit/backend/languages";
 import { cn } from "./lib/cn";
 import { Button } from "./components/ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./components/ui/Dialog";
@@ -56,6 +58,12 @@ export function AppShell({
   // Skills chosen before a thread exists. A thread row is only worth creating
   // once there is a message to put in it, so intent is held here until send.
   const [pendingSkillIds, setPendingSkillIds] = useState<readonly Id<"skills">[]>([]);
+  const [pendingModel, setPendingModel] = useState<ModelId | null>(null);
+  const [pendingThinking, setPendingThinking] = useState<"off" | "adaptive" | null>(null);
+  const [pendingEffort, setPendingEffort] = useState<
+    "low" | "medium" | "high" | "xhigh" | "max" | null
+  >(null);
+  const [pendingLanguage, setPendingLanguage] = useState<AnswerLanguage | null>(null);
   const [attachments, setAttachments] = useState<readonly (PendingImage & { block: ImageBlock })[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const composerRef = useRef<ComposerHandle>(null);
@@ -87,7 +95,27 @@ export function AppShell({
   const memoryActions = useMemoryActions();
   const skillFile = useRef<HTMLInputElement>(null);
 
-  const model: ModelId = thread?.model ?? user?.preferences.defaultModel ?? "claude-sonnet-5";
+  const model: ModelId =
+    thread?.model ?? pendingModel ?? user?.preferences.defaultModel ?? "claude-sonnet-5";
+
+  /**
+   * Before the thread exists there is nothing to read these from, but they are
+   * exactly the settings you want to pick *before* the first message. They are
+   * resolved locally here and written at creation time by `send`.
+   */
+  const effectiveReasoning =
+    threadId === null
+      ? (() => {
+          const fallback = defaultReasoningFor(model);
+          return {
+            thinking: pendingThinking ?? fallback.thinking,
+            effort: pendingEffort ?? fallback.effort,
+            isDefault: pendingThinking === null && pendingEffort === null,
+          };
+        })()
+      : (reasoning ?? null);
+  const effectiveLanguage: AnswerLanguage =
+    threadId === null ? (pendingLanguage ?? "auto") : (thread?.answerLanguage ?? "auto");
 
   /**
    * Deliberately creates nothing: an empty row would show up in the sidebar and
@@ -115,9 +143,21 @@ export function AppShell({
           .find((m) => m !== undefined);
         target = await threadActions.create({
           ...(pendingSkillIds.length === 0 ? {} : { activeSkillIds: [...pendingSkillIds] }),
-          ...(preferred === undefined ? {} : { model: preferred }),
+          // An explicit pick beats the skill's preferred model.
+          ...(pendingModel !== null
+            ? { model: pendingModel }
+            : preferred === undefined
+              ? {}
+              : { model: preferred }),
+          ...(pendingThinking === null ? {} : { thinking: pendingThinking }),
+          ...(pendingEffort === null ? {} : { effort: pendingEffort }),
+          ...(pendingLanguage === null ? {} : { answerLanguage: pendingLanguage }),
         });
         setPendingSkillIds([]);
+        setPendingModel(null);
+        setPendingThinking(null);
+        setPendingEffort(null);
+        setPendingLanguage(null);
         onNavigate(target);
       }
       await stream.send({
@@ -128,7 +168,7 @@ export function AppShell({
         ...(voice === undefined ? {} : { voice }),
       });
     },
-    [threadId, threadActions, onNavigate, stream, pendingSkillIds, skills],
+    [threadId, threadActions, onNavigate, stream, pendingSkillIds, skills, pendingModel, pendingThinking, pendingEffort, pendingLanguage],
   );
 
   /** PRD §5 F6: one transcribe path for the composer mic and the hotkey HUD. */
@@ -158,7 +198,12 @@ export function AppShell({
   // Opening an existing thread drops a selection made on the empty screen,
   // which otherwise reappears as chips belonging to the wrong conversation.
   useEffect(() => {
-    if (threadId !== null) setPendingSkillIds([]);
+    if (threadId === null) return;
+    setPendingSkillIds([]);
+    setPendingModel(null);
+    setPendingThinking(null);
+    setPendingEffort(null);
+    setPendingLanguage(null);
   }, [threadId]);
 
   useEffect(() => {
@@ -216,6 +261,23 @@ export function AppShell({
    * A disabled skill contributes nothing to the prompt (lib/context.ts filters
    * on `enabled`), so a button for one would be a silent no-op. Filter here.
    */
+  // The drawer of everything the buttons do not already cover.
+  const pickableSkills = (skills ?? [])
+    .filter((s) => s.enabled && s.buttonLabel === undefined)
+    .map((s) => ({ id: s._id as string, name: s.name, slug: s.slug, description: s.description }));
+
+  const toggleSkill = useCallback(
+    (id: string) => {
+      const skillId = id as Id<"skills">;
+      setActiveSkills(
+        activeSkillIds.includes(skillId)
+          ? activeSkillIds.filter((s) => s !== skillId)
+          : [...activeSkillIds, skillId],
+      );
+    },
+    [activeSkillIds, setActiveSkills],
+  );
+
   const skillButtons = (skills ?? [])
     .filter((s) => s.enabled && s.buttonLabel !== undefined)
     .slice(0, 4)
@@ -366,8 +428,9 @@ export function AppShell({
   useHotkey({ key: "p", mod: true, shift: true }, readAloud);
 
   function setModel(next: ModelId | undefined) {
-    if (next === undefined || threadId === null) return;
-    void threadActions.setModel({ threadId, model: next });
+    if (next === undefined) return;
+    if (threadId === null) setPendingModel(next);
+    else void threadActions.setModel({ threadId, model: next });
   }
 
   // PRD §7: Esc unwinds one layer at a time, innermost first.
@@ -626,12 +689,21 @@ export function AppShell({
             }}
             model={model}
             onModelChange={(next) => setModel(next)}
-            reasoning={reasoning ?? null}
+            reasoning={effectiveReasoning}
             onReasoningChange={(next) => {
-              if (threadId !== null) void threadActions.setReasoning({ threadId, ...next });
+              if (threadId === null) {
+                if (next.thinking !== undefined) setPendingThinking(next.thinking);
+                if (next.effort !== undefined) setPendingEffort(next.effort);
+              } else {
+                void threadActions.setReasoning({ threadId, ...next });
+              }
             }}
             skills={activeSkills}
-            onRemoveSkill={(id) => setActiveSkills((thread?.activeSkillIds ?? []).filter((s) => s !== id))}
+            // Filter the *effective* list: before a thread exists `thread` is
+            // undefined, so reading it here removed every chip, not the one clicked.
+            onRemoveSkill={(id) => setActiveSkills(activeSkillIds.filter((s) => s !== id))}
+            pickableSkills={pickableSkills}
+            onToggleSkill={toggleSkill}
             onClearSkills={() => setActiveSkills([])}
             onSlashCommand={onSlashCommand}
             attachments={attachments}
@@ -659,9 +731,10 @@ export function AppShell({
               pendingSpeakId.current = null;
               readAloudPref.toggle();
             }}
-            answerLanguage={threadId === null ? null : (thread?.answerLanguage ?? "auto")}
+            answerLanguage={effectiveLanguage}
             onAnswerLanguageChange={(language) => {
-              if (threadId !== null) void threadActions.setAnswerLanguage({ threadId, language });
+              if (threadId === null) setPendingLanguage(language);
+              else void threadActions.setAnswerLanguage({ threadId, language });
             }}
             autoFocus
             key={threadId ?? "new"}

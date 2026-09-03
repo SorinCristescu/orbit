@@ -255,7 +255,6 @@ function SkillsSection({ skills, onUploadSkill, onRevertSkill, onToggleSkill, on
           {skills.map((s) => (
             <li key={s._id} className="px-3 py-2">
               <div className="flex items-center gap-2">
-                <input type="checkbox" checked={s.enabled} onChange={(e) => onToggleSkill(s._id, e.target.checked)} aria-label={`Enable ${s.name}`} className="accent-accent size-4" />
                 <div className="min-w-0 flex-1">
                   <p className="text-fg truncate text-sm">
                     /{s.slug} <span className="text-fg-subtle text-xs">v{s.version}{s.autoActivate ? " · auto" : ""}</span>
@@ -275,6 +274,7 @@ function SkillsSection({ skills, onUploadSkill, onRevertSkill, onToggleSkill, on
                 skill={s}
                 atCap={pinnedCount >= 4}
                 onSet={(label) => onSetSkillButton(s._id, label)}
+                onToggleEnabled={(enabled) => onToggleSkill(s._id, enabled)}
               />
             </li>
           ))}
@@ -300,10 +300,12 @@ function SkillButtonRow({
   skill,
   atCap,
   onSet,
+  onToggleEnabled,
 }: {
   skill: SkillRow;
   atCap: boolean;
   onSet: (label: string | null) => Promise<string | null>;
+  onToggleEnabled: (enabled: boolean) => void;
 }) {
   const pinned = skill.buttonLabel !== undefined;
   const [label, setLabel] = useState(skill.buttonLabel ?? "");
@@ -340,7 +342,18 @@ function SkillButtonRow({
   };
 
   return (
-    <div className="mt-1.5 flex items-center gap-2 pl-6">
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      {/* Two separate ideas, so both are spelled out: whether the skill may be
+          used at all, and whether it also gets a shortcut on the empty state. */}
+      <label className="text-fg-subtle flex items-center gap-1.5 text-xs">
+        <input
+          type="checkbox"
+          checked={skill.enabled}
+          onChange={(e) => onToggleEnabled(e.target.checked)}
+          className="accent-accent size-3.5"
+        />
+        Enabled
+      </label>
       <label className="text-fg-subtle flex items-center gap-1.5 text-xs">
         <input
           type="checkbox"

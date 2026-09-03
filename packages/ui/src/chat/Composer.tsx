@@ -15,6 +15,7 @@ import { usePlatform } from "../platform/context";
 import { ModelPicker } from "./ModelPicker";
 import { ReasoningPicker, type Effort, type Thinking } from "./ReasoningPicker";
 import { LanguagePicker } from "./LanguagePicker";
+import { SkillPicker, type PickableSkill } from "./SkillPicker";
 import { SkillChips, type ActiveSkill } from "./SkillChips";
 
 const MAX_HEIGHT_PX = 320;
@@ -58,6 +59,8 @@ export function Composer({
   onToggleReadAloud,
   answerLanguage,
   onAnswerLanguageChange,
+  pickableSkills,
+  onToggleSkill,
 }: {
   ref?: Ref<ComposerHandle>;
   /** The thread's synced draft. Local edits flow back through onDraftChange, debounced. */
@@ -93,6 +96,9 @@ export function Composer({
   /** Per-thread answer language; null before a thread exists to store it on. */
   answerLanguage: AnswerLanguage | null;
   onAnswerLanguageChange: (language: AnswerLanguage) => void;
+  /** Everything not pinned as a button — those are already on the empty state. */
+  pickableSkills: readonly PickableSkill[];
+  onToggleSkill: (id: string) => void;
 }) {
   const [value, setValue] = useState(draft);
   const [transcribing, setTranscribing] = useState(false);
@@ -256,6 +262,11 @@ export function Composer({
             {answerLanguage !== null && (
               <LanguagePicker value={answerLanguage} onChange={onAnswerLanguageChange} />
             )}
+            <SkillPicker
+              skills={pickableSkills}
+              activeIds={skills.map((s) => s.id)}
+              onToggle={onToggleSkill}
+            />
 
             <div className="flex-1" />
 
