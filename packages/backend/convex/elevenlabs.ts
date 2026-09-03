@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ConvexError, v } from "convex/values";
-import { action, httpAction } from "./_generated/server.js";
+import { action } from "./_generated/server.js";
 import { env } from "./_generated/server.js";
 import { internal } from "./_generated/api.js";
 import { requireClerkSubject } from "./lib/identity.js";
@@ -9,7 +9,7 @@ import { enforceLimit } from "./rateLimit.js";
 import { humanizeTranscriptionError } from "./lib/errors.js";
 import { stripCodeForSpeech } from "./lib/text.js";
 import { sanitizeKeyterms } from "./lib/keyterms.js";
-import { jsonError } from "./lib/http.js";
+import { browserAction, jsonError } from "./lib/http.js";
 
 const API = "https://api.elevenlabs.io/v1";
 /** PRD §0.2: 75 ms, Romanian supported, half the per-character price of v2/v3. */
@@ -142,7 +142,7 @@ const speakRequest = z.object({
  * PRD §5 F7: audio must start under 800 ms, so the ElevenLabs stream is piped
  * straight through rather than buffered and re-served.
  */
-export const speak = httpAction(async (ctx, request) => {
+export const speak = browserAction(async (ctx, request) => {
   const identity = await ctx.auth.getUserIdentity();
   if (identity === null) return jsonError(401, "UNAUTHENTICATED", "Sign in to continue.");
 

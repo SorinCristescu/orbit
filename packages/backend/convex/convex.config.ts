@@ -17,6 +17,8 @@ const app = defineApp({
     // PRD §6.3: only the desktop session mint/refresh path uses the Backend API.
     CLERK_SECRET_KEY: v.string(),
     ELEVENLABS_DEFAULT_VOICE_ID: v.optional(v.string()),
+    // Comma-separated browser origins allowed to call the HTTP actions (dev localhost is implicit).
+    ALLOWED_ORIGINS: v.optional(v.string()),
   },
 });
 

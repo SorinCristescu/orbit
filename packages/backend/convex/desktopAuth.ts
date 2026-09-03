@@ -4,7 +4,7 @@ import { internal } from "./_generated/api.js";
 import { httpAction, internalMutation, internalQuery } from "./_generated/server.js";
 import { env } from "./_generated/server.js";
 import { requireUser } from "./lib/identity.js";
-import { json, jsonError } from "./lib/http.js";
+import { browserAction, json, jsonError } from "./lib/http.js";
 
 /**
  * PRD §6.3 steps 3–6, server side. The browser (signed in with Clerk) mints a
@@ -151,7 +151,7 @@ async function body<T extends z.ZodType>(request: Request, schema: T): Promise<z
 const challengeShape = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
 /** Step 3. Bearer: the browser's Clerk JWT. Body: the desktop's PKCE challenge. */
-export const desktopCode = httpAction(async (ctx, request) => {
+export const desktopCode = browserAction(async (ctx, request) => {
   const input = await body(request, z.object({ challenge: challengeShape }));
   if (input === null) return jsonError(400, "BAD_REQUEST", "Expected { challenge }.");
   if ((await ctx.auth.getUserIdentity()) === null) {

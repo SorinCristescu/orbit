@@ -7,7 +7,7 @@ import { internal } from "./_generated/api.js";
 import { ask } from "./anthropic.js";
 import { speak } from "./elevenlabs.js";
 import { desktopCode, desktopRefresh, desktopSignOut, desktopToken } from "./desktopAuth.js";
-import { jsonError } from "./lib/http.js";
+import { jsonError, preflight } from "./lib/http.js";
 
 /**
  * Only the fields Orbit uses. Clerk sends far more; validating a narrow shape
@@ -82,6 +82,11 @@ const clerkWebhook = httpAction(async (ctx, request) => {
 const http = httpRouter();
 
 http.route({ path: "/clerk-webhook", method: "POST", handler: clerkWebhook });
+
+/** Browser-called routes: the POST handlers are browserAction-wrapped where defined. */
+for (const path of ["/stream", "/tts", "/desktop-code"]) {
+  http.route({ path, method: "OPTIONS", handler: preflight });
+}
 http.route({ path: "/stream", method: "POST", handler: ask });
 http.route({ path: "/tts", method: "POST", handler: speak });
 // PRD §6.3 — desktop sign-in hand-off.

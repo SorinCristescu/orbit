@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { v } from "convex/values";
-import { httpAction, internalAction, type ActionCtx } from "./_generated/server.js";
+import { internalAction, type ActionCtx } from "./_generated/server.js";
 import { internal } from "./_generated/api.js";
 import type { Doc, Id } from "./_generated/dataModel.js";
 import { DeltaBatcher } from "./lib/batcher.js";
@@ -16,7 +16,7 @@ import { computeCostUsd } from "./model/cost.js";
 import { CHEAP_MODEL, CONTEXT_COLLAPSE_THRESHOLD_TOKENS, isModelId, type ModelId } from "./model/ids.js";
 import { humanizeProviderError } from "./lib/errors.js";
 import { enforceLimit } from "./rateLimit.js";
-import { jsonError, sseHeaders } from "./lib/http.js";
+import { browserAction, jsonError, sseHeaders } from "./lib/http.js";
 
 /** House style: Zod at every trust boundary. This one faces the public internet. */
 const askRequest = z.object({
@@ -44,7 +44,7 @@ function sse(event: Record<string, unknown>): Uint8Array {
  * with the HTTP response tailing the DB — do that if disconnects during long
  * Opus answers prove to matter.
  */
-export const ask = httpAction(async (ctx, request) => {
+export const ask = browserAction(async (ctx, request) => {
   const identity = await ctx.auth.getUserIdentity();
   if (identity === null) return jsonError(401, "UNAUTHENTICATED", "Sign in to continue.");
 
