@@ -21,6 +21,7 @@
     "@anthropic-ai/sdk": "^0.120.0",
     "@convex-dev/rate-limiter": "^0.2.12",
     "convex": "^1.28.0",
+    "fflate": "^0.8.3",
     "svix": "^1.79.0",
     "zod": "^4.1.12"
   },

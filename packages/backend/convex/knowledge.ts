@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel.js";
 import { action, internalAction, internalMutation, mutation, query } from "./_generated/server.js";
 import { requireUser } from "./lib/identity.js";
 import { chunkDocument } from "./lib/chunking.js";
+import { extractDocument } from "./lib/extract.js";
 import { BYTES_PER_EMBEDDING, embedDocument } from "./lib/voyage.js";
 import { enforceLimit } from "./rateLimit.js";
 
@@ -33,6 +34,7 @@ const documentShape = v.object({
   error: v.optional(v.string()),
   chunkCount: v.optional(v.number()),
   indexBytes: v.optional(v.number()),
+  extraction: v.optional(v.union(v.literal("text"), v.literal("vision"))),
   processedAt: v.optional(v.number()),
 });
 
@@ -121,6 +123,7 @@ export const listDocuments = query({
       ...(d.error === undefined ? {} : { error: d.error }),
       ...(d.chunkCount === undefined ? {} : { chunkCount: d.chunkCount }),
       ...(d.indexBytes === undefined ? {} : { indexBytes: d.indexBytes }),
+      ...(d.extraction === undefined ? {} : { extraction: d.extraction }),
       ...(d.processedAt === undefined ? {} : { processedAt: d.processedAt }),
     }));
   },
@@ -150,14 +153,6 @@ export const registerDocument = mutation({
         message: `That file is over ${Math.round(MAX_DOCUMENT_BYTES / 1024 / 1024)} MB.`,
       });
     }
-    if (args.fileType === "pdf" || args.fileType === "docx") {
-      await ctx.storage.delete(args.storageId);
-      throw new ConvexError({
-        code: "UNSUPPORTED_TYPE",
-        message: "PDF and Word support lands next. Markdown and text work today.",
-      });
-    }
-
     const documentId = await ctx.db.insert("documents", {
       userId: user._id,
       ...(args.collectionId === undefined ? {} : { collectionId: args.collectionId }),
@@ -207,14 +202,16 @@ export const setStatus = internalMutation({
     error: v.optional(v.string()),
     chunkCount: v.optional(v.number()),
     indexBytes: v.optional(v.number()),
+    extraction: v.optional(v.union(v.literal("text"), v.literal("vision"))),
   },
   returns: v.null(),
-  handler: async (ctx, { documentId, status, error, chunkCount, indexBytes }) => {
+  handler: async (ctx, { documentId, status, error, chunkCount, indexBytes, extraction }) => {
     await ctx.db.patch(documentId, {
       status,
       error,
       ...(chunkCount === undefined ? {} : { chunkCount }),
       ...(indexBytes === undefined ? {} : { indexBytes }),
+      ...(extraction === undefined ? {} : { extraction }),
       ...(status === "ready" ? { processedAt: Date.now() } : {}),
     });
     return null;
@@ -288,12 +285,17 @@ export const ingest = internalAction({
 
       await enforceLimit(ctx, "embed", doc.userId);
 
-      const text = await blob.text();
-      const chunks = chunkDocument(text, doc.fileType === "md" ? "md" : "txt");
+      const extracted = await extractDocument(blob, doc.fileType);
+      // A PDF transcription is markdown whatever the source was, so heading
+      // structure is worth splitting on for every type but plain text.
+      const chunks = chunkDocument(extracted.text, doc.fileType === "txt" ? "txt" : "md");
       if (chunks.length === 0) {
         throw new ConvexError({
           code: "EMPTY",
-          message: "No readable text in that file.",
+          message:
+            doc.fileType === "pdf"
+              ? "No readable text in that PDF, even reading the pages as images."
+              : "No readable text in that file.",
         });
       }
 
@@ -320,6 +322,7 @@ export const ingest = internalAction({
         status: "ready",
         chunkCount: chunks.length,
         indexBytes: chunks.length * BYTES_PER_EMBEDDING,
+        extraction: extracted.method,
       });
     } catch (error) {
       const data = (error as { data?: { message?: string } }).data;

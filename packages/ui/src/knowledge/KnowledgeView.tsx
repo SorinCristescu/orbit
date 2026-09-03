@@ -91,8 +91,8 @@ export function KnowledgeView() {
       <div className="mx-auto w-full max-w-(--container-content) flex-1 overflow-y-auto px-4 py-6 sm:px-6">
         <div className="flex items-start justify-between gap-4">
           <p className="text-fg-muted max-w-prose text-sm">
-            Markdown and text files are searchable from any thread. Answers cite the documents they
-            came from.
+            PDF, Word, Markdown and text files are searchable from any thread. Answers cite the
+            documents they came from.
           </p>
           <div className="flex shrink-0 gap-2">
             <Button
@@ -117,7 +117,7 @@ export function KnowledgeView() {
           ref={fileInput}
           type="file"
           multiple
-          accept=".md,.markdown,.txt,text/markdown,text/plain"
+          accept=".md,.markdown,.txt,.pdf,.docx,text/markdown,text/plain,application/pdf"
           className="hidden"
           onChange={(e) => void upload(e.target.files)}
         />
@@ -153,7 +153,7 @@ export function KnowledgeView() {
             <EmptyState
               icon={<BookOpen />}
               title={documents.length === 0 ? "Nothing here yet" : "Nothing in this collection"}
-              description="Upload a Markdown or text file and it becomes searchable from every thread."
+              description="Upload a PDF, Word, Markdown or text file and it becomes searchable from every thread."
               action={
                 <Button variant="outline" size="sm" onClick={() => fileInput.current?.click()}>
                   <Upload /> Upload
@@ -265,6 +265,11 @@ function DocumentItem({
           <span>{formatBytes(doc.sizeBytes)}</span>
           {doc.chunkCount !== undefined && <span>· {doc.chunkCount} chunks</span>}
           {doc.indexBytes !== undefined && <span>· {formatBytes(doc.indexBytes)} indexed</span>}
+          {doc.extraction === "vision" && (
+            <span title="Read page by page by Claude, because there was no usable text layer">
+              · read as images
+            </span>
+          )}
         </p>
         {doc.status === "error" && doc.error !== undefined && (
           <p className="text-danger mt-1 flex items-center gap-1 text-xs">

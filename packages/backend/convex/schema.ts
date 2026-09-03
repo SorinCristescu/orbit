@@ -202,6 +202,9 @@ export default defineSchema({
     // Bytes of embedding this document occupies, so the capacity gauge can be
     // computed without reading every chunk row back.
     indexBytes: v.optional(v.number()),
+    // How the text was obtained. A PDF read as images is worth knowing about
+    // when its chunks turn out to be garbage months from now.
+    extraction: v.optional(v.union(v.literal("text"), v.literal("vision"))),
     processedAt: v.optional(v.number()),
   })
     .index("by_user", ["userId"])
