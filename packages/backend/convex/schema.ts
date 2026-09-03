@@ -172,6 +172,63 @@ export default defineSchema({
     .index("by_hash", ["tokenHash"])
     .index("by_user", ["userId"]),
 
+  /** A folder for documents. A skill may point at one to scope its retrieval. */
+  collections: defineTable({
+    userId: v.id("users"),
+    name: v.string(),
+  }).index("by_user", ["userId"]),
+
+  documents: defineTable({
+    userId: v.id("users"),
+    collectionId: v.optional(v.id("collections")),
+    title: v.string(),
+    fileType: v.union(
+      v.literal("pdf"),
+      v.literal("md"),
+      v.literal("docx"),
+      v.literal("txt"),
+    ),
+    sizeBytes: v.number(),
+    storageId: v.id("_storage"),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("processing"),
+      v.literal("ready"),
+      v.literal("error"),
+    ),
+    // A readable reason, never a stack trace — this reaches the Knowledge view.
+    error: v.optional(v.string()),
+    chunkCount: v.optional(v.number()),
+    // Bytes of embedding this document occupies, so the capacity gauge can be
+    // computed without reading every chunk row back.
+    indexBytes: v.optional(v.number()),
+    processedAt: v.optional(v.number()),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_collection", ["userId", "collectionId"]),
+
+  chunks: defineTable({
+    userId: v.id("users"),
+    documentId: v.id("documents"),
+    // Denormalised: a vector filter can only read fields on the indexed row.
+    // The cost is that moving a document between collections rewrites chunks.
+    collectionId: v.optional(v.id("collections")),
+    order: v.number(),
+    text: v.string(),
+    embedding: v.array(v.float64()),
+  })
+    .index("by_document", ["documentId"])
+    // 1024 dims is voyage-context-4. Unrelated to the memories index below,
+    // which is 1536 and OpenAI-shaped: dimensions are per index, not per
+    // deployment, so nobody should read one as implying the other.
+    .vectorIndex("by_embedding", {
+      vectorField: "embedding",
+      dimensions: 1024,
+      // userId is required for correctness, not speed: vector search must
+      // never cross accounts.
+      filterFields: ["userId", "collectionId"],
+    }),
+
   memories: defineTable({
     userId: v.id("users"),
     text: v.string(),

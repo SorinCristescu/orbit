@@ -479,18 +479,21 @@ export function AppShell({
       void threadActions.setPinned({ threadId: t._id, pinned: !t.pinned }),
     onArchive: (t: { _id: Id<"threads"> }) =>
       void threadActions.setArchived({ threadId: t._id, archived: true }),
+    onDelete: (t: { _id: Id<"threads">; title: string }) =>
+      setConfirmDelete({ id: t._id, title: t.title }),
   };
 
   // Deletion is deliberate: only from inside the open thread, behind a confirm.
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<{ id: Id<"threads">; title: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const deleteThread = async () => {
-    if (threadId === null) return;
+    if (confirmDelete === null) return;
     setDeleting(true);
     try {
-      await threadActions.remove({ threadId });
-      setConfirmDelete(false);
-      onNavigate(null);
+      await threadActions.remove({ threadId: confirmDelete.id });
+      // Only leave the conversation if it is the one that just disappeared.
+      if (confirmDelete.id === threadId) onNavigate(null);
+      setConfirmDelete(null);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not delete the thread.");
     } finally {
@@ -502,7 +505,10 @@ export function AppShell({
     threads: threadList.results,
     pinned: pinned ?? [],
     searchResults,
-    activeThreadId: threadId,
+    // Only one destination is selected at a time: on another screen, no thread
+    // row should read as current.
+    activeThreadId: view === "chat" ? threadId : null,
+    activeView: settingsOpen ? ("settings" as const) : view,
     isLoading: threadList.status === "LoadingFirstPage",
     actions: threadActionHandlers,
     onNewThread: () => void newThread(),
@@ -635,20 +641,12 @@ export function AppShell({
             >
               <kbd>{MOD_LABEL}K</kbd>
             </Button>
-            {thread !== undefined && thread !== null && (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Delete thread"
-                className="text-fg-subtle hover:text-danger"
-                onClick={() => setConfirmDelete(true)}
-              >
-                <Trash2 />
-              </Button>
-            )}
           </header>
 
-          <Dialog open={confirmDelete} onOpenChange={(open) => !deleting && setConfirmDelete(open)}>
+          <Dialog
+            open={confirmDelete !== null}
+            onOpenChange={(open) => !deleting && !open && setConfirmDelete(null)}
+          >
             <DialogContent className="max-w-md p-0" showClose={false}>
               <div className="border-border flex items-start gap-3 border-b px-6 py-5">
                 <span className="bg-danger-soft text-danger flex size-9 shrink-0 items-center justify-center rounded-full">
@@ -660,13 +658,13 @@ export function AppShell({
                 </div>
               </div>
               <div className="space-y-3 px-6 py-5">
-                <p className="text-fg truncate text-sm font-medium">“{thread?.title ?? "New thread"}”</p>
+                <p className="text-fg truncate text-sm font-medium">“{confirmDelete?.title ?? ""}”</p>
                 <p className="text-fg-muted text-sm leading-relaxed">
                   Every message and screenshot in it will be deleted permanently, on all your devices.
                 </p>
               </div>
               <div className="border-border bg-raised flex justify-end gap-2 rounded-b-xl border-t px-6 py-4">
-                <Button variant="outline" onClick={() => setConfirmDelete(false)} disabled={deleting} autoFocus>
+                <Button variant="outline" onClick={() => setConfirmDelete(null)} disabled={deleting} autoFocus>
                   Cancel
                 </Button>
                 <Button variant="primary" className="bg-danger hover:bg-danger/90" onClick={() => void deleteThread()} disabled={deleting}>

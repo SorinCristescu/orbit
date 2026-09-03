@@ -19,6 +19,10 @@ const app = defineApp({
     ELEVENLABS_DEFAULT_VOICE_ID: v.optional(v.string()),
     // Comma-separated browser origins allowed to call the HTTP actions (dev localhost is implicit).
     ALLOWED_ORIGINS: v.optional(v.string()),
+    // Optional against house style, deliberately: the knowledge base is one
+    // subsystem, and a required var here would make the whole deployment refuse
+    // to push until a key exists. Ingestion fails loudly instead (lib/voyage.ts).
+    VOYAGE_API_KEY: v.optional(v.string()),
   },
 });
 

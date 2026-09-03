@@ -16,9 +16,12 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   // Uploads are cheap individually but a runaway capture hotkey is not.
   upload: { kind: "token bucket", rate: 120, period: HOUR, capacity: 30 },
   mintScribeToken: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 5 },
+  // One ingest embeds every chunk of a document in a couple of calls; the cap
+  // is about a runaway re-ingest loop, not normal use.
+  embed: { kind: "token bucket", rate: 200, period: HOUR, capacity: 40 },
 });
 
-export type LimitName = "ask" | "transcribe" | "speak" | "upload" | "mintScribeToken";
+export type LimitName = "ask" | "transcribe" | "speak" | "upload" | "mintScribeToken" | "embed";
 
 /**
  * Throws a structured error carrying `retryAfter` so a client can back off

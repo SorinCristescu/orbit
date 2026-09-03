@@ -1,11 +1,12 @@
 "use client";
 
-import { Archive, MoreHorizontal, Pencil, Pin, PinOff } from "lucide-react";
+import { Archive, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { cn } from "../lib/cn";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../components/ui/DropdownMenu";
 import type { Thread } from "./grouping";
@@ -15,6 +16,7 @@ export interface ThreadActions {
   readonly onRename: (thread: Thread) => void;
   readonly onTogglePin: (thread: Thread) => void;
   readonly onArchive: (thread: Thread) => void;
+  readonly onDelete: (thread: Thread) => void;
 }
 
 export function ThreadItem({
@@ -69,6 +71,13 @@ export function ThreadItem({
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => actions.onArchive(thread)}>
             <Archive /> Archive
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() => actions.onDelete(thread)}
+            className="text-danger focus:text-danger"
+          >
+            <Trash2 /> Delete
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

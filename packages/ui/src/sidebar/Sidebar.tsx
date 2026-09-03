@@ -22,6 +22,7 @@ export function Sidebar({
   onOpenSkills,
   onOpenKnowledge,
   onSignOut,
+  activeView,
   onCollapse,
   onSearchChange,
   searchTerm,
@@ -38,6 +39,8 @@ export function Sidebar({
   onOpenSkills: () => void;
   onOpenKnowledge: () => void;
   onSignOut: () => void;
+  /** Which destination is showing, so exactly one thing reads as selected. */
+  activeView: "chat" | "skills" | "knowledge" | "settings";
   onCollapse?: () => void;
   onSearchChange: (term: string) => void;
   searchTerm: string;
@@ -138,16 +141,31 @@ export function Sidebar({
       </nav>
 
       <div className="border-border space-y-0.5 border-t p-2">
-        <Button variant="ghost" className="w-full justify-start" onClick={onOpenSkills}>
+        <Button
+          variant="ghost"
+          className={cn("w-full justify-start", activeView === "skills" && "bg-active text-fg")}
+          aria-current={activeView === "skills" ? "page" : undefined}
+          onClick={onOpenSkills}
+        >
           <Sparkles />
           Skills
         </Button>
-        <Button variant="ghost" className="w-full justify-start" onClick={onOpenKnowledge}>
+        <Button
+          variant="ghost"
+          className={cn("w-full justify-start", activeView === "knowledge" && "bg-active text-fg")}
+          aria-current={activeView === "knowledge" ? "page" : undefined}
+          onClick={onOpenKnowledge}
+        >
           <BookOpen />
           Knowledge
         </Button>
         <div className="flex items-center gap-1">
-        <Button variant="ghost" className="flex-1 justify-start" onClick={onOpenSettings}>
+        <Button
+          variant="ghost"
+          className={cn("flex-1 justify-start", activeView === "settings" && "bg-active text-fg")}
+          aria-current={activeView === "settings" ? "page" : undefined}
+          onClick={onOpenSettings}
+        >
           <Settings />
           Settings
         </Button>

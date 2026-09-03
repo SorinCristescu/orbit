@@ -1,0 +1,410 @@
+import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api.js";
+import type { Doc, Id } from "./_generated/dataModel.js";
+import { action, internalAction, internalMutation, mutation, query } from "./_generated/server.js";
+import { requireUser } from "./lib/identity.js";
+import { chunkDocument } from "./lib/chunking.js";
+import { BYTES_PER_EMBEDDING, embedDocument } from "./lib/voyage.js";
+import { enforceLimit } from "./rateLimit.js";
+
+/** 32 MB is Claude's request ceiling for a PDF; base64 inflates by 4/3. */
+const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
+
+const fileType = v.union(
+  v.literal("pdf"),
+  v.literal("md"),
+  v.literal("docx"),
+  v.literal("txt"),
+);
+
+const documentShape = v.object({
+  _id: v.id("documents"),
+  _creationTime: v.number(),
+  collectionId: v.optional(v.id("collections")),
+  title: v.string(),
+  fileType,
+  sizeBytes: v.number(),
+  status: v.union(
+    v.literal("pending"),
+    v.literal("processing"),
+    v.literal("ready"),
+    v.literal("error"),
+  ),
+  error: v.optional(v.string()),
+  chunkCount: v.optional(v.number()),
+  indexBytes: v.optional(v.number()),
+  processedAt: v.optional(v.number()),
+});
+
+// ---------------------------------------------------------------- collections
+
+export const listCollections = query({
+  args: {},
+  returns: v.array(
+    v.object({ _id: v.id("collections"), _creationTime: v.number(), name: v.string() }),
+  ),
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    const rows = await ctx.db
+      .query("collections")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .collect();
+    return rows.map((c) => ({ _id: c._id, _creationTime: c._creationTime, name: c.name }));
+  },
+});
+
+export const createCollection = mutation({
+  args: { name: v.string() },
+  returns: v.id("collections"),
+  handler: async (ctx, { name }) => {
+    const user = await requireUser(ctx);
+    const trimmed = name.trim().slice(0, 60);
+    if (trimmed.length === 0) {
+      throw new ConvexError({ code: "EMPTY_NAME", message: "Give the collection a name." });
+    }
+    return await ctx.db.insert("collections", { userId: user._id, name: trimmed });
+  },
+});
+
+/**
+ * Deleting a folder must not destroy what is filed in it — the documents are
+ * detached instead, and stay searchable at the top level.
+ */
+export const removeCollection = mutation({
+  args: { collectionId: v.id("collections") },
+  returns: v.null(),
+  handler: async (ctx, { collectionId }) => {
+    const user = await requireUser(ctx);
+    const collection = await ctx.db.get(collectionId);
+    if (collection === null || collection.userId !== user._id) {
+      throw new ConvexError({ code: "NOT_FOUND", message: "Collection not found." });
+    }
+    const members = await ctx.db
+      .query("documents")
+      .withIndex("by_user_collection", (q) =>
+        q.eq("userId", user._id).eq("collectionId", collectionId),
+      )
+      .collect();
+    for (const doc of members) {
+      await ctx.db.patch(doc._id, { collectionId: undefined });
+      // Chunks carry a denormalised copy for the vector filter; keep it honest.
+      const chunks = await ctx.db
+        .query("chunks")
+        .withIndex("by_document", (q) => q.eq("documentId", doc._id))
+        .collect();
+      for (const chunk of chunks) await ctx.db.patch(chunk._id, { collectionId: undefined });
+    }
+    await ctx.db.delete(collectionId);
+    return null;
+  },
+});
+
+// ------------------------------------------------------------------ documents
+
+export const listDocuments = query({
+  args: {},
+  returns: v.array(documentShape),
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    const rows = await ctx.db
+      .query("documents")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .collect();
+    return rows.map((d) => ({
+      _id: d._id,
+      _creationTime: d._creationTime,
+      ...(d.collectionId === undefined ? {} : { collectionId: d.collectionId }),
+      title: d.title,
+      fileType: d.fileType,
+      sizeBytes: d.sizeBytes,
+      status: d.status,
+      ...(d.error === undefined ? {} : { error: d.error }),
+      ...(d.chunkCount === undefined ? {} : { chunkCount: d.chunkCount }),
+      ...(d.indexBytes === undefined ? {} : { indexBytes: d.indexBytes }),
+      ...(d.processedAt === undefined ? {} : { processedAt: d.processedAt }),
+    }));
+  },
+});
+
+/**
+ * The blob is already in storage (the client used `files.generateUploadUrl`).
+ * This records it and schedules ingestion, so the upload returns immediately
+ * and the Knowledge view watches `status` change on its own.
+ */
+export const registerDocument = mutation({
+  args: {
+    storageId: v.id("_storage"),
+    title: v.string(),
+    fileType,
+    sizeBytes: v.number(),
+    collectionId: v.optional(v.id("collections")),
+  },
+  returns: v.id("documents"),
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+    if (args.sizeBytes > MAX_DOCUMENT_BYTES) {
+      // Drop the blob rather than leave an orphan nothing will ever reference.
+      await ctx.storage.delete(args.storageId);
+      throw new ConvexError({
+        code: "TOO_LARGE",
+        message: `That file is over ${Math.round(MAX_DOCUMENT_BYTES / 1024 / 1024)} MB.`,
+      });
+    }
+    if (args.fileType === "pdf" || args.fileType === "docx") {
+      await ctx.storage.delete(args.storageId);
+      throw new ConvexError({
+        code: "UNSUPPORTED_TYPE",
+        message: "PDF and Word support lands next. Markdown and text work today.",
+      });
+    }
+
+    const documentId = await ctx.db.insert("documents", {
+      userId: user._id,
+      ...(args.collectionId === undefined ? {} : { collectionId: args.collectionId }),
+      title: args.title.trim().slice(0, 200),
+      fileType: args.fileType,
+      sizeBytes: args.sizeBytes,
+      storageId: args.storageId,
+      status: "pending",
+    });
+    await ctx.scheduler.runAfter(0, internal.knowledge.ingest, { documentId });
+    return documentId;
+  },
+});
+
+export const removeDocument = mutation({
+  args: { documentId: v.id("documents") },
+  returns: v.null(),
+  handler: async (ctx, { documentId }) => {
+    const user = await requireUser(ctx);
+    const doc = await ctx.db.get(documentId);
+    if (doc === null || doc.userId !== user._id) {
+      throw new ConvexError({ code: "NOT_FOUND", message: "Document not found." });
+    }
+    // Orphaned chunks would silently pollute every future search.
+    const chunks = await ctx.db
+      .query("chunks")
+      .withIndex("by_document", (q) => q.eq("documentId", documentId))
+      .collect();
+    for (const chunk of chunks) await ctx.db.delete(chunk._id);
+    await ctx.storage.delete(doc.storageId);
+    await ctx.db.delete(documentId);
+    return null;
+  },
+});
+
+// ------------------------------------------------------------------ ingestion
+
+export const setStatus = internalMutation({
+  args: {
+    documentId: v.id("documents"),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("processing"),
+      v.literal("ready"),
+      v.literal("error"),
+    ),
+    error: v.optional(v.string()),
+    chunkCount: v.optional(v.number()),
+    indexBytes: v.optional(v.number()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { documentId, status, error, chunkCount, indexBytes }) => {
+    await ctx.db.patch(documentId, {
+      status,
+      error,
+      ...(chunkCount === undefined ? {} : { chunkCount }),
+      ...(indexBytes === undefined ? {} : { indexBytes }),
+      ...(status === "ready" ? { processedAt: Date.now() } : {}),
+    });
+    return null;
+  },
+});
+
+export const forIngest = internalMutation({
+  args: { documentId: v.id("documents") },
+  returns: v.union(
+    v.object({
+      userId: v.id("users"),
+      storageId: v.id("_storage"),
+      fileType,
+      collectionId: v.optional(v.id("collections")),
+    }),
+    v.null(),
+  ),
+  handler: async (ctx, { documentId }) => {
+    const doc = await ctx.db.get(documentId);
+    if (doc === null) return null;
+    await ctx.db.patch(documentId, { status: "processing", error: undefined });
+    return {
+      userId: doc.userId,
+      storageId: doc.storageId,
+      fileType: doc.fileType,
+      ...(doc.collectionId === undefined ? {} : { collectionId: doc.collectionId }),
+    };
+  },
+});
+
+export const insertChunks = internalMutation({
+  args: {
+    documentId: v.id("documents"),
+    userId: v.id("users"),
+    collectionId: v.optional(v.id("collections")),
+    chunks: v.array(
+      v.object({ text: v.string(), order: v.number(), embedding: v.array(v.float64()) }),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, { documentId, userId, collectionId, chunks }) => {
+    for (const chunk of chunks) {
+      await ctx.db.insert("chunks", {
+        userId,
+        documentId,
+        ...(collectionId === undefined ? {} : { collectionId }),
+        order: chunk.order,
+        text: chunk.text,
+        embedding: chunk.embedding,
+      });
+    }
+    return null;
+  },
+});
+
+/**
+ * Extract, chunk, embed, store. Every failure path ends as `status: "error"`
+ * with a sentence a person can act on — an ingest that dies silently leaves a
+ * document that looks fine and is invisible to search.
+ */
+export const ingest = internalAction({
+  args: { documentId: v.id("documents") },
+  returns: v.null(),
+  handler: async (ctx, { documentId }) => {
+    const doc = await ctx.runMutation(internal.knowledge.forIngest, { documentId });
+    if (doc === null) return null;
+
+    try {
+      const blob = await ctx.storage.get(doc.storageId);
+      if (blob === null) throw new ConvexError({ code: "GONE", message: "The file is missing." });
+
+      await enforceLimit(ctx, "embed", doc.userId);
+
+      const text = await blob.text();
+      const chunks = chunkDocument(text, doc.fileType === "md" ? "md" : "txt");
+      if (chunks.length === 0) {
+        throw new ConvexError({
+          code: "EMPTY",
+          message: "No readable text in that file.",
+        });
+      }
+
+      const embeddings = await embedDocument(chunks.map((c) => c.text));
+
+      // Written in batches: a mutation caps at 16k writes and 16 MB, and one
+      // embedding is ~8 KB, so a large document would blow the transaction.
+      const BATCH = 48;
+      for (let i = 0; i < chunks.length; i += BATCH) {
+        await ctx.runMutation(internal.knowledge.insertChunks, {
+          documentId,
+          userId: doc.userId,
+          ...(doc.collectionId === undefined ? {} : { collectionId: doc.collectionId }),
+          chunks: chunks.slice(i, i + BATCH).map((c, j) => ({
+            text: c.text,
+            order: c.order,
+            embedding: embeddings[i + j] ?? [],
+          })),
+        });
+      }
+
+      await ctx.runMutation(internal.knowledge.setStatus, {
+        documentId,
+        status: "ready",
+        chunkCount: chunks.length,
+        indexBytes: chunks.length * BYTES_PER_EMBEDDING,
+      });
+    } catch (error) {
+      const data = (error as { data?: { message?: string } }).data;
+      await ctx.runMutation(internal.knowledge.setStatus, {
+        documentId,
+        status: "error",
+        error: data?.message ?? "Could not process that file.",
+      });
+    }
+    return null;
+  },
+});
+
+/** Re-run ingestion for a document that failed, after fixing whatever broke. */
+export const retryDocument = action({
+  args: { documentId: v.id("documents") },
+  returns: v.null(),
+  handler: async (ctx, { documentId }): Promise<null> => {
+    await ctx.runMutation(internal.knowledge.clearChunks, { documentId });
+    await ctx.runAction(internal.knowledge.ingest, { documentId });
+    return null;
+  },
+});
+
+export const clearChunks = internalMutation({
+  args: { documentId: v.id("documents") },
+  returns: v.null(),
+  handler: async (ctx, { documentId }) => {
+    const existing = await ctx.db
+      .query("chunks")
+      .withIndex("by_document", (q) => q.eq("documentId", documentId))
+      .collect();
+    for (const chunk of existing) await ctx.db.delete(chunk._id);
+    return null;
+  },
+});
+
+// ------------------------------------------------------------------- capacity
+
+/**
+ * What the knowledge base is consuming, against the ceilings that actually
+ * bind. The PRD's "100,000 vectors" is not a documented Convex limit; bytes
+ * are. Which ceiling is closest changes with the plan, so all three are
+ * reported and the caller decides what to highlight.
+ */
+export const usage = query({
+  args: {},
+  returns: v.object({
+    documents: v.number(),
+    ready: v.number(),
+    chunks: v.number(),
+    fileBytes: v.number(),
+    indexBytes: v.number(),
+    /** Embedding plus stored text: what the document rows cost in the database. */
+    databaseBytes: v.number(),
+  }),
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    const docs: Doc<"documents">[] = await ctx.db
+      .query("documents")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .collect();
+
+    let chunks = 0;
+    let fileBytes = 0;
+    let indexBytes = 0;
+    let ready = 0;
+    for (const doc of docs) {
+      fileBytes += doc.sizeBytes;
+      chunks += doc.chunkCount ?? 0;
+      indexBytes += doc.indexBytes ?? 0;
+      if (doc.status === "ready") ready += 1;
+    }
+    return {
+      documents: docs.length,
+      ready,
+      chunks,
+      fileBytes,
+      indexBytes,
+      // The chunk text is stored alongside its vector; counting only the vector
+      // would under-report the database ceiling, which is the one that binds first
+      // on the smaller plans.
+      databaseBytes: indexBytes + fileBytes,
+    };
+  },
+});
+
+export type DocumentId = Id<"documents">;
