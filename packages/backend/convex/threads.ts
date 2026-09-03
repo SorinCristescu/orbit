@@ -20,6 +20,7 @@ const threadShape = v.object({
   summary: v.optional(v.string()),
   summarizedThroughMs: v.optional(v.number()),
   incognito: v.optional(v.boolean()),
+  draft: v.optional(v.string()),
   thinking: v.optional(thinkingMode),
   effort: v.optional(effortLevel),
 });
@@ -190,6 +191,23 @@ export const reasoningFor = query({
       effort: thread.effort ?? fallback.effort,
       isDefault: thread.thinking === undefined && thread.effort === undefined,
     };
+  },
+});
+
+const DRAFT_MAX = 20_000;
+
+/** Synced composer draft. Empty string clears it. */
+export const setDraft = mutation({
+  args: { threadId: v.id("threads"), draft: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { threadId, draft }) => {
+    const user = await requireUser(ctx);
+    const thread = await requireOwnedThread(ctx, threadId, user._id);
+    const next = draft.slice(0, DRAFT_MAX);
+    const current = thread.draft ?? "";
+    if (next === current) return null;
+    await ctx.db.patch(threadId, { draft: next.length === 0 ? undefined : next });
+    return null;
   },
 });
 

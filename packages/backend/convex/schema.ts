@@ -57,6 +57,9 @@ export default defineSchema({
     effort: v.optional(effortLevel),
     // PRD §6.5: per-thread flag that skips memory extraction.
     incognito: v.optional(v.boolean()),
+    // Unsent composer text, synced so a draft started on one device can be
+    // finished on another. Debounced client-side; never per keystroke.
+    draft: v.optional(v.string()),
   })
     .index("by_user_recent", ["userId", "archived", "lastMessageAt"])
     .searchIndex("search_title", { searchField: "title", filterFields: ["userId"] }),

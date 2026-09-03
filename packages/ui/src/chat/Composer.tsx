@@ -16,6 +16,7 @@ import { ReasoningPicker, type Effort, type Thinking } from "./ReasoningPicker";
 import { SkillChips, type ActiveSkill } from "./SkillChips";
 
 const MAX_HEIGHT_PX = 320;
+const DRAFT_DEBOUNCE_MS = 500;
 
 /** PRD §5 F6: hotkey dictation lands at the caret, so the shell needs a handle. */
 export interface ComposerHandle {
@@ -39,6 +40,8 @@ export function Composer({
   onRemoveSkill,
   onClearSkills,
   ref,
+  draft,
+  onDraftChange,
   attachments,
   onRemoveAttachment,
   onCapture,
@@ -51,6 +54,9 @@ export function Composer({
   autoFocus,
 }: {
   ref?: Ref<ComposerHandle>;
+  /** The thread's synced draft. Local edits flow back through onDraftChange, debounced. */
+  draft: string;
+  onDraftChange: (draft: string) => void;
   attachments: readonly PendingImage[];
   /** Resolves to the transcript, or null when nothing usable was said. */
   onDictate: (audio: RecordedAudio) => Promise<string | null>;
@@ -76,8 +82,33 @@ export function Composer({
   disabled?: boolean;
   autoFocus?: boolean;
 }) {
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(draft);
   const [transcribing, setTranscribing] = useState(false);
+
+  // Sync in both directions without echo: a remote draft that differs from
+  // what we last saw replaces the box; local edits are pushed after a pause
+  // (never per keystroke, PRD constraint 3 in spirit), and the echo of our
+  // own push equals lastRemote so it is ignored.
+  const lastRemote = useRef(draft);
+  useEffect(() => {
+    if (draft !== lastRemote.current) {
+      lastRemote.current = draft;
+      setValue(draft);
+    }
+  }, [draft]);
+  useEffect(() => {
+    if (value === lastRemote.current) return;
+    const timer = setTimeout(() => {
+      lastRemote.current = value;
+      onDraftChange(value);
+    }, DRAFT_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [value, onDraftChange]);
+  const commit = (next: string) => {
+    lastRemote.current = next;
+    setValue(next);
+    onDraftChange(next);
+  };
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const platform = usePlatform();
   const recorder = useRecorder();
@@ -133,7 +164,7 @@ export function Composer({
   const submit = () => {
     const text = value.trim();
     if (!canSend) return;
-    setValue("");
+    commit("");
     onSend(text);
     requestAnimationFrame(resize);
   };

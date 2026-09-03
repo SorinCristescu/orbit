@@ -537,6 +537,11 @@ export function AppShell({
 
           <Composer
             ref={composerRef}
+            draft={thread?.draft ?? pendingText ?? ""}
+            onDraftChange={(draft) => {
+              if (threadId !== null) void threadActions.setDraft({ threadId, draft });
+              else setPendingText(draft.length === 0 ? null : draft);
+            }}
             model={model}
             onModelChange={(next) => setModel(next)}
             reasoning={reasoning ?? null}
@@ -565,7 +570,7 @@ export function AppShell({
             }}
             isStreaming={stream.isStreaming}
             autoFocus
-            key={pendingText ?? "composer"}
+            key={threadId ?? "new"}
           />
         </main>
 

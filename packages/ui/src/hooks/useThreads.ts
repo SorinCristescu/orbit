@@ -31,6 +31,7 @@ export function useThreadActions() {
     setReasoning: useMutation(api.threads.setReasoning),
     setActiveSkills: useMutation(api.threads.setActiveSkills),
     setIncognito: useMutation(api.threads.setIncognito),
+    setDraft: useMutation(api.threads.setDraft),
     remove: useMutation(api.threads.remove),
   };
 }
