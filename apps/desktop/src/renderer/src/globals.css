@@ -1,7 +1,11 @@
 @import "@orbit/ui/theme.css";
 @source "../../../../../packages/ui/src";
 
-/* Frameless titlebar on macOS: the top strip drags the window. */
+/* Frameless titlebar on macOS: the top strip drags the window, and the
+   sidebar starts 10px lower so nothing sits under the traffic lights. */
+:root {
+  --sidebar-inset: 10px;
+}
 .titlebar-drag {
   -webkit-app-region: drag;
 }

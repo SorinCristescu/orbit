@@ -47,7 +47,8 @@ export function Sidebar({
       aria-label="Threads"
       className={cn("bg-sidebar border-border flex h-full flex-col border-r", className)}
     >
-      <div className="flex items-center gap-1 px-3 pt-3 pb-2">
+      {/* --sidebar-inset: extra top room a shell needs (desktop: the traffic lights). */}
+      <div className="flex items-center gap-1 px-3 pb-2 pt-[calc(0.75rem+var(--sidebar-inset,0px))]">
         <span className="text-fg flex-1 text-sm font-semibold tracking-tight">Orbit</span>
         {onCollapse !== undefined && (
           <Tooltip content="Collapse sidebar" shortcut={`${MOD_LABEL}\\`}>
