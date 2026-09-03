@@ -459,14 +459,24 @@ export function AppShell({
           </header>
 
           <Dialog open={confirmDelete} onOpenChange={(open) => !deleting && setConfirmDelete(open)}>
-            <DialogContent className="max-w-sm" showClose={false}>
-              <DialogTitle className="text-fg text-sm font-semibold">Delete this thread?</DialogTitle>
-              <DialogDescription className="text-fg-muted text-sm">
-                “{thread?.title ?? "New thread"}” and every message and screenshot in it will be deleted permanently
-                on all your devices. This cannot be undone.
-              </DialogDescription>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="ghost" onClick={() => setConfirmDelete(false)} disabled={deleting} autoFocus>
+            <DialogContent className="max-w-md p-0" showClose={false}>
+              <div className="border-border flex items-start gap-3 border-b px-6 py-5">
+                <span className="bg-danger-soft text-danger flex size-9 shrink-0 items-center justify-center rounded-full">
+                  <Trash2 className="size-4" aria-hidden />
+                </span>
+                <div className="min-w-0 space-y-1">
+                  <DialogTitle className="text-fg text-base font-semibold tracking-tight">Delete this thread?</DialogTitle>
+                  <DialogDescription className="text-fg-muted text-sm">This cannot be undone.</DialogDescription>
+                </div>
+              </div>
+              <div className="space-y-3 px-6 py-5">
+                <p className="text-fg truncate text-sm font-medium">“{thread?.title ?? "New thread"}”</p>
+                <p className="text-fg-muted text-sm leading-relaxed">
+                  Every message and screenshot in it will be deleted permanently, on all your devices.
+                </p>
+              </div>
+              <div className="border-border bg-raised flex justify-end gap-2 rounded-b-xl border-t px-6 py-4">
+                <Button variant="outline" onClick={() => setConfirmDelete(false)} disabled={deleting} autoFocus>
                   Cancel
                 </Button>
                 <Button variant="primary" className="bg-danger hover:bg-danger/90" onClick={() => void deleteThread()} disabled={deleting}>
