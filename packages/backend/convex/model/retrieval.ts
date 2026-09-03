@@ -21,8 +21,22 @@ export const retrievalMode = v.union(
 
 /** How many chunks a turn may carry. Past this, the answer drowns in context. */
 export const MAX_CHUNKS = 8;
-/** Below this cosine score a match is noise dressed as a citation. */
-export const MIN_SCORE = 0.35;
+/**
+ * The cut, measured rather than guessed.
+ *
+ * An absolute cosine threshold is the wrong instrument for `voyage-context-4`:
+ * its scores are compressed and query-dependent. A question answered perfectly
+ * by the top chunks scored 0.27-0.31 against a resume, while a near-verbatim
+ * topical match on technical notes scored far higher. A fixed 0.35 floor threw
+ * the first away entirely — the ranking was right and the number lied.
+ *
+ * So the cut is relative to the best match in *this* search: keep what is
+ * within RELATIVE of the top score. The absolute floor stays only as a
+ * sanity check for the case the ranking cannot express — a library with
+ * nothing on the subject at all, where even the best match is noise.
+ */
+export const ABSOLUTE_FLOOR = 0.15;
+export const RELATIVE = 0.75;
 
 export interface RetrievedChunk {
   readonly documentId: string;
@@ -48,10 +62,10 @@ export function selectChunks(
   chunks: readonly RetrievedChunk[],
   limit = MAX_CHUNKS,
 ): RetrievedChunk[] {
-  return chunks
-    .filter((c) => c.score >= MIN_SCORE)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
+  const ranked = [...chunks].sort((a, b) => b.score - a.score);
+  const best = ranked[0]?.score ?? 0;
+  if (best < ABSOLUTE_FLOOR) return [];
+  return ranked.filter((c) => c.score >= best * RELATIVE).slice(0, limit);
 }
 
 /** One entry per document, in the order the chunks first cite them. */

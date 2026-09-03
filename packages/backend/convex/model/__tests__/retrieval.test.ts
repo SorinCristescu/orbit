@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRetrievedTurn, selectChunks, sourcesOf, MIN_SCORE } from "../retrieval.js";
+import { ABSOLUTE_FLOOR, buildRetrievedTurn, selectChunks, sourcesOf } from "../retrieval.js";
 import { toAnthropicMessages, type StoredMessage } from "../assemble.js";
 
 const chunk = (documentId: string, title: string, text: string, score: number) => ({
@@ -10,18 +10,30 @@ const chunk = (documentId: string, title: string, text: string, score: number) =
 });
 
 describe("selectChunks", () => {
-  it("drops matches below the floor", () => {
-    // Vector search ranks, it does not judge — without a floor every question
+  it("drops matches far weaker than the best one", () => {
+    // Vector search ranks, it does not judge — without a cut every question
     // comes back with citations, including the ones the library cannot answer.
     const kept = selectChunks([
       chunk("a", "A", "strong", 0.9),
-      chunk("b", "B", "noise", MIN_SCORE - 0.01),
+      chunk("b", "B", "noise", 0.3),
     ]);
     expect(kept.map((c) => c.documentId)).toEqual(["a"]);
   });
 
-  it("returns nothing when every match is weak", () => {
-    expect(selectChunks([chunk("a", "A", "x", 0.1)])).toEqual([]);
+  it("keeps a cluster of low but consistent scores", () => {
+    // The case that was silently broken: a resume answering the question
+    // perfectly, every chunk scoring 0.27-0.31. Absolutely low, relatively
+    // tight — and exactly what should be cited.
+    const kept = selectChunks([
+      chunk("r", "Resume", "one", 0.31),
+      chunk("r", "Resume", "two", 0.29),
+      chunk("r", "Resume", "three", 0.27),
+    ]);
+    expect(kept).toHaveLength(3);
+  });
+
+  it("returns nothing when even the best match is noise", () => {
+    expect(selectChunks([chunk("a", "A", "x", ABSOLUTE_FLOOR - 0.01)])).toEqual([]);
   });
 
   it("orders by score and caps", () => {

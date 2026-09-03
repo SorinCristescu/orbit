@@ -370,13 +370,20 @@ export const insertChunks = internalMutation({
   args: {
     documentId: v.id("documents"),
     userId: v.id("users"),
-    collectionId: v.optional(v.id("collections")),
     chunks: v.array(
       v.object({ text: v.string(), order: v.number(), embedding: v.array(v.float64()) }),
     ),
   },
   returns: v.null(),
-  handler: async (ctx, { documentId, userId, collectionId, chunks }) => {
+  handler: async (ctx, { documentId, userId, chunks }) => {
+    // Read the collection *now*, not from the value the action captured when
+    // ingestion started. Filing a document into a collection while it is still
+    // processing is the normal flow — upload, then assign — and that write
+    // rewrites the chunks that exist, which is none of them yet. Trusting the
+    // stale snapshot leaves every chunk unfiled and invisible to a scoped
+    // search, with the document itself looking correctly filed.
+    const doc = await ctx.db.get(documentId);
+    const collectionId = doc?.collectionId;
     for (const chunk of chunks) {
       await ctx.db.insert("chunks", {
         userId,
@@ -438,7 +445,6 @@ export const ingest = internalAction({
         await ctx.runMutation(internal.knowledge.insertChunks, {
           documentId,
           userId: doc.userId,
-          ...(doc.collectionId === undefined ? {} : { collectionId: doc.collectionId }),
           chunks: chunks.slice(i, i + BATCH).map((c, j) => ({
             text: c.text,
             order: c.order,
@@ -593,6 +599,39 @@ export const vocabulary = internalQuery({
       // Titles come from filenames, so the separators are noise to a listener.
       ...documents.map((d) => d.title.replace(/[-_]+/g, " ").trim()),
     ];
+  },
+});
+
+/**
+ * Re-file chunks whose document has since moved, or was filed while it was
+ * still ingesting.
+ *
+ * The insert path no longer produces these, but rows written before that fix
+ * are unreachable by a scoped search while looking perfectly filed in the
+ * Knowledge view — the worst kind of wrong, because nothing about it looks
+ * broken. Idempotent, so it is safe to run whenever.
+ */
+export const resyncChunkCollections = internalMutation({
+  args: {},
+  returns: v.object({ checked: v.number(), fixed: v.number() }),
+  handler: async (ctx) => {
+    const docs = await ctx.db.query("documents").collect();
+    let checked = 0;
+    let fixed = 0;
+    for (const doc of docs) {
+      const chunks = await ctx.db
+        .query("chunks")
+        .withIndex("by_document", (q) => q.eq("documentId", doc._id))
+        .collect();
+      for (const chunk of chunks) {
+        checked += 1;
+        if (chunk.collectionId !== doc.collectionId) {
+          await ctx.db.patch(chunk._id, { collectionId: doc.collectionId ?? undefined });
+          fixed += 1;
+        }
+      }
+    }
+    return { checked, fixed };
   },
 });
 

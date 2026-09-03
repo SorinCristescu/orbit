@@ -113,9 +113,12 @@ export const ask = browserAction(async (ctx, request) => {
   if (shouldRetrieve) {
     try {
       retrieved = await retrieve(ctx, user._id, latestUserText(context.messages), context.collectionIds);
-    } catch {
+    } catch (error) {
       // Voyage being down must not cost the user their turn. The answer is
-      // simply ungrounded, and says so by carrying no citations.
+      // simply ungrounded, and says so by carrying no citations — but a silent
+      // swallow makes "retrieval returned nothing" and "retrieval exploded"
+      // look identical from the outside, so the reason is logged.
+      console.error("retrieval failed", error);
       retrieved = NOTHING;
     }
   }
