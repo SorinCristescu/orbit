@@ -14,6 +14,13 @@ export function useDocuments() {
   return useQuery(api.knowledge.listDocuments, {});
 }
 
+export function useDocumentDetail(documentId: Id<"documents"> | null) {
+  return useQuery(
+    api.knowledge.documentDetail,
+    documentId === null ? "skip" : { documentId },
+  );
+}
+
 export function useKnowledgeUsage() {
   return useQuery(api.knowledge.usage, {});
 }
@@ -21,8 +28,10 @@ export function useKnowledgeUsage() {
 export function useKnowledgeActions() {
   return {
     createCollection: useMutation(api.knowledge.createCollection),
+    renameCollection: useMutation(api.knowledge.renameCollection),
     removeCollection: useMutation(api.knowledge.removeCollection),
     removeDocument: useMutation(api.knowledge.removeDocument),
+    setDocumentCollection: useMutation(api.knowledge.setDocumentCollection),
     retryDocument: useAction(api.knowledge.retryDocument),
   };
 }

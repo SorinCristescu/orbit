@@ -469,12 +469,10 @@ export function AppShell({
       setView("chat");
       setMobileNavOpen(false);
     },
-    onRename: (t: { _id: Id<"threads">; title: string }) => {
-      const title = window.prompt("Rename thread", t.title);
-      if (title !== null && title.trim().length > 0) {
-        void threadActions.rename({ threadId: t._id, title: title.trim() });
-      }
-    },
+    // A dialog, not window.prompt: a native prompt blocks the whole renderer,
+    // which freezes the desktop app rather than just the dialog.
+    onRename: (t: { _id: Id<"threads">; title: string }) =>
+      setRenaming({ id: t._id, title: t.title }),
     onTogglePin: (t: { _id: Id<"threads">; pinned: boolean }) =>
       void threadActions.setPinned({ threadId: t._id, pinned: !t.pinned }),
     onArchive: (t: { _id: Id<"threads"> }) =>
@@ -485,6 +483,7 @@ export function AppShell({
 
   // Deletion is deliberate: only from inside the open thread, behind a confirm.
   const [confirmDelete, setConfirmDelete] = useState<{ id: Id<"threads">; title: string } | null>(null);
+  const [renaming, setRenaming] = useState<{ id: Id<"threads">; title: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const deleteThread = async () => {
     if (confirmDelete === null) return;
@@ -642,6 +641,52 @@ export function AppShell({
               <kbd>{MOD_LABEL}K</kbd>
             </Button>
           </header>
+
+          <Dialog open={renaming !== null} onOpenChange={(open) => !open && setRenaming(null)}>
+            <DialogContent className="max-w-sm p-0" showClose={false}>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const title = (renaming?.title ?? "").trim();
+                  if (renaming !== null && title.length > 0) {
+                    void threadActions.rename({ threadId: renaming.id, title });
+                  }
+                  setRenaming(null);
+                }}
+              >
+                <div className="border-border border-b px-5 py-4">
+                  <DialogTitle className="text-fg text-sm font-semibold">Rename thread</DialogTitle>
+                  <DialogDescription className="text-fg-subtle text-xs">
+                    Titles are generated after the first exchange; this replaces it.
+                  </DialogDescription>
+                </div>
+                <div className="px-5 py-4">
+                  <input
+                    value={renaming?.title ?? ""}
+                    onChange={(e) =>
+                      setRenaming((r) => (r === null ? r : { ...r, title: e.target.value }))
+                    }
+                    aria-label="Thread title"
+                    autoFocus
+                    maxLength={200}
+                    className="border-border bg-canvas text-fg focus:border-border-strong w-full rounded-lg border px-2.5 py-2 text-sm outline-none focus:ring-2 focus:ring-(--ring)"
+                  />
+                </div>
+                <div className="border-border bg-raised flex justify-end gap-2 rounded-b-xl border-t px-5 py-3">
+                  <Button type="button" variant="ghost" onClick={() => setRenaming(null)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    disabled={(renaming?.title ?? "").trim() === ""}
+                  >
+                    Rename
+                  </Button>
+                </div>
+              </form>
+            </DialogContent>
+          </Dialog>
 
           <Dialog
             open={confirmDelete !== null}

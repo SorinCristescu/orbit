@@ -68,6 +68,26 @@ export const createCollection = mutation({
   },
 });
 
+export const renameCollection = mutation({
+  args: { collectionId: v.id("collections"), name: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { collectionId, name }) => {
+    const user = await requireUser(ctx);
+    const collection = await ctx.db.get(collectionId);
+    if (collection === null || collection.userId !== user._id) {
+      throw new ConvexError({ code: "NOT_FOUND", message: "Collection not found." });
+    }
+    const trimmed = name.trim().slice(0, 60);
+    if (trimmed.length === 0) {
+      throw new ConvexError({ code: "EMPTY_NAME", message: "Give the collection a name." });
+    }
+    // Only the label changes: documents and chunks reference it by id, so
+    // nothing else has to move.
+    await ctx.db.patch(collectionId, { name: trimmed });
+    return null;
+  },
+});
+
 /**
  * Deleting a folder must not destroy what is filed in it — the documents are
  * detached instead, and stay searchable at the top level.
@@ -130,6 +150,55 @@ export const listDocuments = query({
 });
 
 /**
+ * A document as it was actually indexed, chunk by chunk, plus a link to the
+ * original file.
+ *
+ * The extracted text is the point rather than a nicety: it is what retrieval
+ * searches, so it is the only place a bad extraction — a PDF read as images
+ * that came back as nonsense — is visible before it quietly degrades answers.
+ */
+export const documentDetail = query({
+  args: { documentId: v.id("documents") },
+  returns: v.union(
+    v.object({
+      title: v.string(),
+      fileType,
+      extraction: v.optional(v.union(v.literal("text"), v.literal("vision"))),
+      status: v.union(
+        v.literal("pending"),
+        v.literal("processing"),
+        v.literal("ready"),
+        v.literal("error"),
+      ),
+      originalUrl: v.union(v.string(), v.null()),
+      chunks: v.array(v.object({ order: v.number(), text: v.string() })),
+    }),
+    v.null(),
+  ),
+  handler: async (ctx, { documentId }) => {
+    const user = await requireUser(ctx);
+    const doc = await ctx.db.get(documentId);
+    if (doc === null || doc.userId !== user._id) return null;
+
+    const chunks = await ctx.db
+      .query("chunks")
+      .withIndex("by_document", (q) => q.eq("documentId", documentId))
+      .collect();
+
+    return {
+      title: doc.title,
+      fileType: doc.fileType,
+      ...(doc.extraction === undefined ? {} : { extraction: doc.extraction }),
+      status: doc.status,
+      originalUrl: await ctx.storage.getUrl(doc.storageId),
+      chunks: chunks
+        .sort((a, b) => a.order - b.order)
+        .map((c) => ({ order: c.order, text: c.text })),
+    };
+  },
+});
+
+/**
  * The blob is already in storage (the client used `files.generateUploadUrl`).
  * This records it and schedules ingestion, so the upload returns immediately
  * and the Knowledge view watches `status` change on its own.
@@ -164,6 +233,46 @@ export const registerDocument = mutation({
     });
     await ctx.scheduler.runAfter(0, internal.knowledge.ingest, { documentId });
     return documentId;
+  },
+});
+
+/**
+ * File a document under a collection, or take it out with `null`.
+ *
+ * The chunks carry their own copy of `collectionId` because a vector filter can
+ * only read fields on the indexed row, so moving a document has to rewrite
+ * them. That is bounded by the document's chunk count — far below the 16k
+ * writes a mutation allows — but it is the reason moving is a real operation
+ * rather than a single patch.
+ */
+export const setDocumentCollection = mutation({
+  args: {
+    documentId: v.id("documents"),
+    collectionId: v.union(v.id("collections"), v.null()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { documentId, collectionId }) => {
+    const user = await requireUser(ctx);
+    const doc = await ctx.db.get(documentId);
+    if (doc === null || doc.userId !== user._id) {
+      throw new ConvexError({ code: "NOT_FOUND", message: "Document not found." });
+    }
+    if (collectionId !== null) {
+      const collection = await ctx.db.get(collectionId);
+      if (collection === null || collection.userId !== user._id) {
+        throw new ConvexError({ code: "NOT_FOUND", message: "Collection not found." });
+      }
+    }
+
+    await ctx.db.patch(documentId, { collectionId: collectionId ?? undefined });
+    const chunks = await ctx.db
+      .query("chunks")
+      .withIndex("by_document", (q) => q.eq("documentId", documentId))
+      .collect();
+    for (const chunk of chunks) {
+      await ctx.db.patch(chunk._id, { collectionId: collectionId ?? undefined });
+    }
+    return null;
   },
 });
 
@@ -336,21 +445,37 @@ export const ingest = internalAction({
   },
 });
 
-/** Re-run ingestion for a document that failed, after fixing whatever broke. */
+/**
+ * Re-run ingestion for a document that failed, after fixing whatever broke.
+ *
+ * The ownership check belongs here and cannot be skipped: this is a public
+ * entry point that both deletes rows and spends money (embeddings, and a
+ * Sonnet transcription for a PDF). Without it any signed-in caller could pass
+ * someone else's document id.
+ */
 export const retryDocument = action({
   args: { documentId: v.id("documents") },
   returns: v.null(),
   handler: async (ctx, { documentId }): Promise<null> => {
-    await ctx.runMutation(internal.knowledge.clearChunks, { documentId });
+    await ctx.runMutation(internal.knowledge.clearChunks, { documentId, verifyOwner: true });
     await ctx.runAction(internal.knowledge.ingest, { documentId });
     return null;
   },
 });
 
 export const clearChunks = internalMutation({
-  args: { documentId: v.id("documents") },
+  args: { documentId: v.id("documents"), verifyOwner: v.optional(v.boolean()) },
   returns: v.null(),
-  handler: async (ctx, { documentId }) => {
+  handler: async (ctx, { documentId, verifyOwner }) => {
+    if (verifyOwner === true) {
+      // `runMutation` from an action carries the caller's identity, so this is
+      // the real user, not the system.
+      const user = await requireUser(ctx);
+      const doc = await ctx.db.get(documentId);
+      if (doc === null || doc.userId !== user._id) {
+        throw new ConvexError({ code: "NOT_FOUND", message: "Document not found." });
+      }
+    }
     const existing = await ctx.db
       .query("chunks")
       .withIndex("by_document", (q) => q.eq("documentId", documentId))
