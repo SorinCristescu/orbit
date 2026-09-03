@@ -33,3 +33,14 @@ export function useTranscribe() {
     [upload, transcribe],
   );
 }
+
+/**
+ * Diacritics for text the user typed, on request.
+ *
+ * Separate from dictation on purpose: the transcription path corrects
+ * automatically because the words were spoken, not written. Typed text is
+ * only ever corrected when the user asks.
+ */
+export function useRestoreDiacritics() {
+  return useAction(api.elevenlabs.restoreDiacritics);
+}

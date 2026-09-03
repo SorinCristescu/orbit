@@ -14,6 +14,29 @@
 export const MAX_KEYTERMS = 1000;
 export const MAX_KEYTERM_LENGTH = 50;
 
+/**
+ * What is actually sent, which is far below the API ceiling and deliberately.
+ *
+ * ElevenLabs bills a 20% surcharge and a **20-second minimum billable
+ * duration** once a request carries more than 100 keyterms. A three-second
+ * dictation would then be billed as twenty. The accuracy gained from terms 101
+ * onward is not worth a 6x bill on every short utterance.
+ */
+export const SENT_KEYTERMS = 100;
+
+/**
+ * The user's own vocabulary, drawn from what the app already knows they own.
+ *
+ * A general model mishears proper nouns, and the proper nouns that matter are
+ * the ones on their own shelves: skill names, collection names, document
+ * titles. Manual terms go first because `sanitizeKeyterms` keeps the first
+ * occurrence and truncates at the cap: with 100 slots, order is what decides
+ * survival, and a term typed by hand outranks one the app guessed at.
+ */
+export function mergeKeyterms(manual: readonly string[], derived: readonly string[]): string[] {
+  return sanitizeKeyterms([...manual, ...derived]).slice(0, SENT_KEYTERMS);
+}
+
 export function sanitizeKeyterms(raw: readonly string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];

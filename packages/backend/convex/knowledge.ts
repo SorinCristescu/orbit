@@ -10,6 +10,7 @@ import {
   query,
 } from "./_generated/server.js";
 import { requireUser } from "./lib/identity.js";
+import { normalizeRomanian } from "./lib/romanian.js";
 import { chunkDocument } from "./lib/chunking.js";
 import { extractDocument } from "./lib/extract.js";
 import { BYTES_PER_EMBEDDING, embedDocument } from "./lib/voyage.js";
@@ -68,7 +69,7 @@ export const createCollection = mutation({
   returns: v.id("collections"),
   handler: async (ctx, { name }) => {
     const user = await requireUser(ctx);
-    const trimmed = name.trim().slice(0, 60);
+    const trimmed = normalizeRomanian(name).trim().slice(0, 60);
     if (trimmed.length === 0) {
       throw new ConvexError({ code: "EMPTY_NAME", message: "Give the collection a name." });
     }
@@ -85,7 +86,7 @@ export const renameCollection = mutation({
     if (collection === null || collection.userId !== user._id) {
       throw new ConvexError({ code: "NOT_FOUND", message: "Collection not found." });
     }
-    const trimmed = name.trim().slice(0, 60);
+    const trimmed = normalizeRomanian(name).trim().slice(0, 60);
     if (trimmed.length === 0) {
       throw new ConvexError({ code: "EMPTY_NAME", message: "Give the collection a name." });
     }
@@ -234,7 +235,7 @@ export const registerDocument = mutation({
     const documentId = await ctx.db.insert("documents", {
       userId: user._id,
       ...(args.collectionId === undefined ? {} : { collectionId: args.collectionId }),
-      title: args.title.trim().slice(0, 200),
+      title: normalizeRomanian(args.title).trim().slice(0, 200),
       fileType: args.fileType,
       sizeBytes: args.sizeBytes,
       storageId: args.storageId,
@@ -411,7 +412,12 @@ export const ingest = internalAction({
       const extracted = await extractDocument(blob, doc.fileType);
       // A PDF transcription is markdown whatever the source was, so heading
       // structure is worth splitting on for every type but plain text.
-      const chunks = chunkDocument(extracted.text, doc.fileType === "txt" ? "txt" : "md");
+      // Normalised before chunking, so a document written with cedillas is
+      // embedded in the same encoding a correctly-typed query arrives in.
+      const chunks = chunkDocument(
+        normalizeRomanian(extracted.text),
+        doc.fileType === "txt" ? "txt" : "md",
+      );
       if (chunks.length === 0) {
         throw new ConvexError({
           code: "EMPTY",
@@ -552,6 +558,41 @@ export const chunksByIds = internalQuery({
       out.push({ chunkId: chunk._id, documentId: chunk.documentId, title, text: chunk.text });
     }
     return out;
+  },
+});
+
+/**
+ * The user's own vocabulary, for keyterm prompting.
+ *
+ * Document titles, collection names and skill names are exactly the proper
+ * nouns a general speech model has never seen and reliably mangles — and the
+ * app already knows all of them, so asking the user to retype them into a
+ * settings box would be busywork.
+ */
+export const vocabulary = internalQuery({
+  args: { userId: v.id("users") },
+  returns: v.array(v.string()),
+  handler: async (ctx, { userId }) => {
+    const [documents, collections, skills] = await Promise.all([
+      ctx.db
+        .query("documents")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .take(200),
+      ctx.db
+        .query("collections")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .take(50),
+      ctx.db
+        .query("skills")
+        .withIndex("by_user_enabled", (q) => q.eq("userId", userId).eq("enabled", true))
+        .take(50),
+    ]);
+    return [
+      ...skills.map((s) => s.name),
+      ...collections.map((c) => c.name),
+      // Titles come from filenames, so the separators are noise to a listener.
+      ...documents.map((d) => d.title.replace(/[-_]+/g, " ").trim()),
+    ];
   },
 });
 

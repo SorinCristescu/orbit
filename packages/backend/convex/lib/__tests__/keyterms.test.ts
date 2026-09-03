@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_KEYTERMS, MAX_KEYTERM_LENGTH, sanitizeKeyterms } from "../keyterms.js";
+import { MAX_KEYTERMS, MAX_KEYTERM_LENGTH, sanitizeKeyterms, mergeKeyterms, SENT_KEYTERMS } from "../keyterms.js";
 
 describe("sanitizeKeyterms", () => {
   it("strips brackets, which the live API rejects outright", () => {
@@ -32,5 +32,26 @@ describe("sanitizeKeyterms", () => {
 
   it("returns an empty list for empty input, so the field is simply omitted", () => {
     expect(sanitizeKeyterms([])).toEqual([]);
+  });
+});
+
+describe("mergeKeyterms", () => {
+  it("keeps manual terms when the cap forces a choice", () => {
+    // 100 slots, and ElevenLabs bills a 20% surcharge plus a 20-second minimum
+    // above that — so what gets dropped matters. A term typed by hand wins.
+    const derived = Array.from({ length: 200 }, (_, i) => `derived-${i}`);
+    const merged = mergeKeyterms(["fișă", "Convex"], derived);
+    expect(merged).toHaveLength(SENT_KEYTERMS);
+    expect(merged[0]).toBe("fișă");
+    expect(merged[1]).toBe("Convex");
+  });
+
+  it("does not send a term twice when both sources have it", () => {
+    expect(mergeKeyterms(["Convex"], ["Convex", "Orbit"])).toEqual(["Convex", "Orbit"]);
+  });
+
+  it("stays under the surcharge threshold", () => {
+    const many = Array.from({ length: 500 }, (_, i) => `t${i}`);
+    expect(mergeKeyterms(many, many).length).toBeLessThanOrEqual(SENT_KEYTERMS);
   });
 });

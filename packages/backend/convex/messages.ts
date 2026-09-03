@@ -4,6 +4,7 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import type { Doc } from "./_generated/dataModel.js";
 import { requireOwnedMessage, requireOwnedThread, requireUser } from "./lib/identity.js";
 import { modelId } from "./model/ids.js";
+import { normalizeRomanian } from "./lib/romanian.js";
 
 const contentBlock = v.union(
   v.object({ type: v.literal("text"), text: v.string() }),
@@ -103,6 +104,12 @@ export const appendUserMessage = mutation({
     }
     const messageId = await ctx.db.insert("messages", {
       ...args,
+      // Cedilla ş/ţ and comma-below ș/ț are different codepoints, so text
+      // stored in the wrong one fails to match text stored correctly. Folding
+      // at the boundary is deterministic and cannot change meaning.
+      content: args.content.map((block) =>
+        block.type === "text" ? { ...block, text: normalizeRomanian(block.text) } : block,
+      ),
       userId: user._id,
       role: "user",
       status: "complete",

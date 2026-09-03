@@ -19,9 +19,18 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   // One ingest embeds every chunk of a document in a couple of calls; the cap
   // is about a runaway re-ingest loop, not normal use.
   embed: { kind: "token bucket", rate: 200, period: HOUR, capacity: 40 },
+  // One cheap Haiku call over composer text; generous, but not a loop.
+  restoreText: { kind: "token bucket", rate: 240, period: HOUR, capacity: 30 },
 });
 
-export type LimitName = "ask" | "transcribe" | "speak" | "upload" | "mintScribeToken" | "embed";
+export type LimitName =
+  | "ask"
+  | "transcribe"
+  | "speak"
+  | "upload"
+  | "mintScribeToken"
+  | "embed"
+  | "restoreText";
 
 /**
  * Throws a structured error carrying `retryAfter` so a client can back off

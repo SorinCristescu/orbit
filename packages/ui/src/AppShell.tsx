@@ -26,7 +26,7 @@ import { useHotkey, MOD_LABEL } from "./hooks/useHotkey";
 import { useImageUpload, type ImageBlock } from "./hooks/useImageUpload";
 import { useReadAloudPreference, useSpeech } from "./hooks/useSpeech";
 import { useTheme } from "./hooks/useTheme";
-import { useTranscribe } from "./hooks/useTranscribe";
+import { useRestoreDiacritics, useTranscribe } from "./hooks/useTranscribe";
 import { messageText } from "./hooks/useMessages";
 import { useMessages, useMessageActions } from "./hooks/useMessages";
 import { useSendMessage } from "./hooks/useSendMessage";
@@ -93,6 +93,7 @@ export function AppShell({
   const stream = useSendMessage();
   const upload = useImageUpload();
   const transcribe = useTranscribe();
+  const restoreText = useRestoreDiacritics();
   const speech = useSpeech();
   const readAloudPref = useReadAloudPreference();
   useTheme(user?.preferences.theme);
@@ -183,6 +184,26 @@ export function AppShell({
       });
     },
     [threadId, threadActions, onNavigate, stream, pendingSkillIds, skills, pendingModel, pendingThinking, pendingEffort, pendingLanguage, pendingRetrieval],
+  );
+
+  /**
+   * Diacritics for typed text, on request.
+   *
+   * Returns null rather than throwing so the composer can simply leave the
+   * draft alone: a correction that could not be made is not an error worth
+   * interrupting a sentence for.
+   */
+  const restoreDiacritics = useCallback(
+    async (text: string): Promise<string | null> => {
+      try {
+        return (await restoreText({ text })).text;
+      } catch (error) {
+        const data = (error as { data?: { message?: string } }).data;
+        setNotice(data?.message ?? "Could not add diacritics just now.");
+        return null;
+      }
+    },
+    [restoreText],
   );
 
   /** PRD §5 F6: one transcribe path for the composer mic and the hotkey HUD. */
@@ -829,6 +850,7 @@ export function AppShell({
               if (threadId === null) setPendingLanguage(language);
               else void threadActions.setAnswerLanguage({ threadId, language });
             }}
+            onRestoreDiacritics={restoreDiacritics}
             retrieval={effectiveRetrieval}
             onRetrievalChange={(retrieval) => {
               if (threadId === null) setPendingRetrieval(retrieval);

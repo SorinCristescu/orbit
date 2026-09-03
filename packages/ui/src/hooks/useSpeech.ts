@@ -54,7 +54,7 @@ export function useSpeech() {
   useEffect(() => stop, [stop]);
 
   const speak = useCallback(
-    async (text: string) => {
+    async (text: string, voiceId?: string) => {
       stop();
       setError(null);
       setStatus("loading");
@@ -72,7 +72,9 @@ export function useSpeech() {
         const res = await fetch(`${config.convexSiteUrl}/tts`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token ?? ""}` },
-          body: JSON.stringify({ text }),
+          // Only sent when auditioning a voice in Settings; otherwise the
+          // server uses the saved preference.
+          body: JSON.stringify({ text, ...(voiceId === undefined ? {} : { voiceId }) }),
           signal: controller.signal,
         });
         if (!res.ok || res.body === null) {

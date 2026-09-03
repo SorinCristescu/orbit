@@ -8,12 +8,57 @@ import type { Doc } from "./_generated/dataModel.js";
 import { enforceLimit } from "./rateLimit.js";
 import { humanizeTranscriptionError } from "./lib/errors.js";
 import { stripCodeForSpeech } from "./lib/text.js";
-import { sanitizeKeyterms } from "./lib/keyterms.js";
+import { mergeKeyterms } from "./lib/keyterms.js";
 import { browserAction, jsonError } from "./lib/http.js";
+import {
+  RESTORE_SYSTEM_PROMPT,
+  isSafeCorrection,
+  normalizeRomanian,
+} from "./lib/romanian.js";
+import { generateText } from "./lib/anthropic.js";
+import { CHEAP_MODEL } from "./model/ids.js";
+
+/**
+ * Romanian dictation, restored and verified.
+ *
+ * Scribe punctuates and hears Romanian well (3.1% WER on FLEURS), but it does
+ * not reliably place ă/â/î/ș/ț — and in Romanian those change the word, not
+ * just its look. A cheap model restores them; the result is then *checked*
+ * rather than trusted, because a model asked to add diacritics will also
+ * happily fix grammar and drop fillers, quietly changing what was said.
+ *
+ * Every exit returns usable text: a rejected correction, a failed call and a
+ * non-Romanian transcript all fall through to the raw words, normalised.
+ */
+async function restoreRomanian(raw: string, language: string | undefined): Promise<string> {
+  const normalized = normalizeRomanian(raw);
+  if (language === undefined || !language.toLowerCase().startsWith("ro")) return normalized;
+  if (normalized.trim().length === 0) return normalized;
+
+  try {
+    const corrected = await generateText({
+      model: CHEAP_MODEL,
+      maxTokens: 2_000,
+      system: [{ type: "text", text: RESTORE_SYSTEM_PROMPT }],
+      messages: [{ role: "user", content: [{ type: "text", text: normalized }] }],
+    });
+    const cleaned = normalizeRomanian(corrected.trim());
+    return isSafeCorrection(normalized, cleaned) ? cleaned : normalized;
+  } catch {
+    // Dictation must never fail because a correction could not be made.
+    return normalized;
+  }
+}
 
 const API = "https://api.elevenlabs.io/v1";
 /** PRD §0.2: 75 ms, Romanian supported, half the per-character price of v2/v3. */
-const TTS_MODEL = "eleven_flash_v2_5";
+/**
+ * Multilingual v2 over Flash: it is the higher-quality model, and Romanian
+ * prosody is where the difference is audible. It ignores `language_code`, so
+ * the diacritics in the text are what tell it the language — which is exactly
+ * what the normalisation above guarantees.
+ */
+const TTS_MODEL = "eleven_multilingual_v2";
 const STT_MODEL = "scribe_v2";
 const REQUEST_TIMEOUT_MS = 60_000;
 
@@ -26,6 +71,16 @@ const scribeResponse = z.object({
   language_code: z.string().optional(),
   language_probability: z.number().optional(),
   words: z.array(z.object({ text: z.string(), logprob: z.number().optional() })).optional(),
+});
+
+const voicesResponse = z.object({
+  voices: z.array(
+    z.object({
+      voice_id: z.string(),
+      name: z.string().nullish(),
+      labels: z.record(z.string(), z.unknown()).nullish(),
+    }),
+  ),
 });
 
 export const transcribe = action({
@@ -61,7 +116,10 @@ export const transcribe = action({
     // Each keyterm is its own repeated field. A JSON array is read literally
     // by the API and rejected for its brackets — verified against the live
     // endpoint, see lib/keyterms.ts.
-    for (const term of sanitizeKeyterms(user.preferences.sttKeyterms ?? [])) {
+    const derived: string[] = await ctx.runQuery(internal.knowledge.vocabulary, {
+      userId: user._id,
+    });
+    for (const term of mergeKeyterms(user.preferences.sttKeyterms ?? [], derived)) {
       form.append("keyterms", term);
     }
 
@@ -86,8 +144,10 @@ export const transcribe = action({
           ? Math.exp(logprobs.reduce((a, b) => a + b, 0) / logprobs.length)
           : undefined);
 
+      const text = await restoreRomanian(parsed.text, parsed.language_code);
+
       return {
-        text: parsed.text,
+        text,
         ...(parsed.language_code === undefined ? {} : { detectedLanguage: parsed.language_code }),
         ...(confidence === undefined ? {} : { confidence }),
       };
@@ -188,4 +248,98 @@ export const speak = browserAction(async (ctx, request) => {
     status: 200,
     headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store" },
   });
+});
+
+/**
+ * Diacritics for text the user *typed*, on request.
+ *
+ * Never automatic, and that is the whole design: "fata" and "fată" are
+ * different words, so silently rewriting typed text would put words in the
+ * user's mouth. The same guard as dictation applies — a correction that
+ * changes more than diacritics, casing and punctuation is discarded — so the
+ * worst case is that the button appears to do nothing.
+ */
+export const restoreDiacritics = action({
+  args: { text: v.string() },
+  returns: v.object({ text: v.string(), changed: v.boolean() }),
+  handler: async (ctx, { text }): Promise<{ text: string; changed: boolean }> => {
+    const clerkId = await requireClerkSubject(ctx);
+    const user: Doc<"users"> = await ctx.runQuery(internal.users.requireByClerkId, { clerkId });
+    await enforceLimit(ctx, "restoreText", user._id);
+
+    const normalized = normalizeRomanian(text);
+    if (normalized.trim().length === 0) return { text: normalized, changed: false };
+    if (normalized.length > 20_000) {
+      throw new ConvexError({
+        code: "TOO_LONG",
+        message: "That is too much text to correct at once.",
+      });
+    }
+
+    try {
+      const corrected = normalizeRomanian(
+        (
+          await generateText({
+            model: CHEAP_MODEL,
+            maxTokens: 8_000,
+            system: [{ type: "text", text: RESTORE_SYSTEM_PROMPT }],
+            messages: [{ role: "user", content: [{ type: "text", text: normalized }] }],
+          })
+        ).trim(),
+      );
+      if (!isSafeCorrection(normalized, corrected)) {
+        return { text: normalized, changed: normalized !== text };
+      }
+      return { text: corrected, changed: corrected !== text };
+    } catch {
+      throw new ConvexError({
+        code: "RESTORE_FAILED",
+        message: "Could not add diacritics just now.",
+      });
+    }
+  },
+});
+
+/**
+ * The voices available for read-aloud.
+ *
+ * Judging a voice on Romanian is something only the user can do by ear, so the
+ * app's job is to list them and get out of the way.
+ */
+export const listVoices = action({
+  args: {},
+  returns: v.array(v.object({ voiceId: v.string(), name: v.string(), labels: v.string() })),
+  handler: async (ctx) => {
+    await requireClerkSubject(ctx);
+    try {
+      const response = await fetch(`${API}/voices`, {
+        headers: { "xi-api-key": env.ELEVENLABS_API_KEY },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        // A key without `voices_read` is the likely case and has a specific
+        // fix, so it gets a sentence rather than a JSON dump. Speech itself
+        // uses a different permission and keeps working meanwhile.
+        throw new Error(
+          detail.includes("voices_read")
+            ? "The ElevenLabs API key is missing the voices_read permission. Add it to the key, or paste a voice ID below."
+            : `ElevenLabs returned ${response.status}.`,
+        );
+      }
+      const parsed = voicesResponse.parse(await response.json());
+      return parsed.voices.map((voice) => ({
+        voiceId: voice.voice_id,
+        name: voice.name ?? "Unnamed",
+        labels: Object.values(voice.labels ?? {})
+          .filter((v): v is string => typeof v === "string")
+          .join(" · "),
+      }));
+    } catch (error) {
+      throw new ConvexError({
+        code: "VOICES_FAILED",
+        message: `Could not load the voice list. ${error instanceof Error ? error.message : ""}`.trim(),
+      });
+    }
+  },
 });

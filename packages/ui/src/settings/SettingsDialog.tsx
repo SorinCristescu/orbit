@@ -1,5 +1,7 @@
 "use client";
 
+import { VoiceSection } from "./VoiceSection";
+
 import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import type { Doc, Id } from "@orbit/backend/dataModel";
@@ -117,9 +119,14 @@ export function SettingsDialog({
               />
             </Field>
 
+            <VoiceSection
+              voiceId={draft.ttsVoiceId}
+              onChange={(ttsVoiceId) => setDraft({ ...draft, ttsVoiceId })}
+            />
+
             <Field
               label="Dictation keyterms"
-              hint="Names and jargon the transcriber should get right. One per line."
+              hint="Names and jargon the transcriber should get right, on top of your own skill, collection and document names. One per line."
             >
               <textarea
                 value={(draft.sttKeyterms ?? []).join("\n")}

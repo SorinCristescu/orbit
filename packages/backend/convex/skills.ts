@@ -10,6 +10,7 @@ import {
 import { api, internal } from "./_generated/api.js";
 import type { Doc, Id } from "./_generated/dataModel.js";
 import { parseSkillFile } from "./lib/frontmatter.js";
+import { normalizeRomanian } from "./lib/romanian.js";
 import { requireUser } from "./lib/identity.js";
 import { modelId } from "./model/ids.js";
 import { canPin, normalizeLabel } from "./model/buttons.js";
@@ -189,7 +190,7 @@ export const upload = action({
         message: `A skill is capped at ${Math.floor(MAX_SKILL_FILE_CHARS / 1000)}k characters — it is loaded into the prompt on every turn that uses it.`,
       });
     }
-    const parsed = parseSkillFile(text);
+    const parsed = parseSkillFile(normalizeRomanian(text));
     if (!parsed.ok) {
       throw new ConvexError({
         code: "INVALID_SKILL",
@@ -197,7 +198,9 @@ export const upload = action({
         line: parsed.error.line,
       });
     }
-    const storageId = await ctx.storage.store(new Blob([text], { type: "text/markdown" }));
+    const storageId = await ctx.storage.store(
+      new Blob([normalizeRomanian(text)], { type: "text/markdown" }),
+    );
     return await ctx.runMutation(internal.skills.upsert, {
       slug: parsed.data.slug,
       name: parsed.data.name,
@@ -207,7 +210,7 @@ export const upload = action({
       ...(parsed.data.model === undefined ? {} : { preferredModel: parsed.data.model }),
       ...(parsed.data.knowledge === undefined ? {} : { knowledge: parsed.data.knowledge }),
       storageId,
-      checksum: await sha256(text),
+      checksum: await sha256(normalizeRomanian(text)),
     });
   },
 });
