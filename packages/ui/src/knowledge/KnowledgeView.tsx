@@ -31,6 +31,7 @@ import {
   binding,
   documentsRemaining,
   formatBytes,
+  formatEmbedCost,
   PLAN_LABELS,
   type ConvexPlan,
 } from "./capacity";
@@ -471,6 +472,9 @@ function DocumentItem({
           <span>{formatBytes(doc.sizeBytes)}</span>
           {doc.chunkCount !== undefined && <span>· {doc.chunkCount} chunks</span>}
           {doc.indexBytes !== undefined && <span>· {formatBytes(doc.indexBytes)} indexed</span>}
+          {doc.embedTokens !== undefined && doc.embedTokens > 0 && (
+            <span>· {formatEmbedCost(doc.embedTokens)} to embed</span>
+          )}
           {doc.extraction === "vision" && (
             <span title="Read page by page by Claude, because there was no usable text layer">
               · read as images

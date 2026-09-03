@@ -17,6 +17,8 @@ interface Draft {
   description: string;
   model: string;
   autoActivate: boolean;
+  /** Collection *name*, matching the `knowledge:` frontmatter key. */
+  knowledge: string;
   body: string;
 }
 
@@ -60,6 +62,7 @@ export function SkillEditor({
         description: "",
         model: "",
         autoActivate: false,
+        knowledge: "",
         body: starter.body,
       });
       return;
@@ -71,9 +74,11 @@ export function SkillEditor({
       description: detail.description,
       model: detail.preferredModel ?? "",
       autoActivate: detail.autoActivate,
+      knowledge:
+        (collections ?? []).find((c) => c._id === detail.collectionId)?.name ?? "",
       body: detail.body,
     });
-  }, [open, creating, detail]);
+  }, [open, creating, detail, collections]);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((d) => (d === null ? d : { ...d, [key]: value }));
@@ -90,6 +95,7 @@ export function SkillEditor({
           description: draft.description,
           ...(draft.model === "" ? {} : { model: draft.model }),
           autoActivate: draft.autoActivate,
+          ...(draft.knowledge === "" ? {} : { knowledge: draft.knowledge }),
           body: draft.body,
         }),
       });
@@ -175,23 +181,18 @@ export function SkillEditor({
                   ))}
                 </select>
               </Field>
-              <Field label="Knowledge" hint="Scope retrieval to one collection.">
+              {/* Saved as a `knowledge:` line in the file, not as a side effect
+                  of the dropdown — the skill declares its own knowledge, so a
+                  file dragged in from elsewhere carries it too. */}
+              <Field label="Knowledge" hint="Search only this collection while the skill is on.">
                 <select
-                  value={detail?.collectionId ?? ""}
-                  disabled={skillId === null}
-                  onChange={(e) =>
-                    skillId !== null &&
-                    void actions.setCollection({
-                      skillId,
-                      collectionId:
-                        e.target.value === "" ? null : (e.target.value as Id<"collections">),
-                    })
-                  }
+                  value={draft.knowledge}
+                  onChange={(e) => set("knowledge", e.target.value)}
                   className={INPUT}
                 >
                   <option value="">Whole library</option>
                   {(collections ?? []).map((c) => (
-                    <option key={c._id} value={c._id}>
+                    <option key={c._id} value={c.name}>
                       {c.name}
                     </option>
                   ))}

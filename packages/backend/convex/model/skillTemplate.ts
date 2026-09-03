@@ -13,6 +13,8 @@ export interface SkillFields {
   readonly description: string;
   readonly model?: string;
   readonly autoActivate?: boolean;
+  /** Collection name this skill leans on; scopes retrieval when it is active. */
+  readonly knowledge?: string;
   readonly body: string;
 }
 
@@ -30,6 +32,9 @@ export function composeSkillFile(fields: SkillFields): string {
   ];
   if (fields.model !== undefined && fields.model !== "") lines.push(`model: ${fields.model}`);
   if (fields.autoActivate === true) lines.push("auto_activate: true");
+  if (fields.knowledge !== undefined && fields.knowledge !== "") {
+    lines.push(`knowledge: ${scalar(fields.knowledge)}`);
+  }
   lines.push("---", "", fields.body.trim(), "");
   return lines.join("\n");
 }

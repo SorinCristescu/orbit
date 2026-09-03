@@ -33,6 +33,7 @@ export function useThreadActions() {
     setIncognito: useMutation(api.threads.setIncognito),
     setDraft: useMutation(api.threads.setDraft),
     setAnswerLanguage: useMutation(api.threads.setAnswerLanguage),
+    setRetrieval: useMutation(api.threads.setRetrieval),
     remove: useMutation(api.threads.remove),
   };
 }

@@ -1,8 +1,9 @@
 import { v } from "convex/values";
 import { internalQuery } from "../_generated/server.js";
-import type { Doc } from "../_generated/dataModel.js";
+import type { Doc, Id } from "../_generated/dataModel.js";
 import { modelId } from "../model/ids.js";
 import { answerLanguage } from "../model/languages.js";
+import { retrievalMode } from "../model/retrieval.js";
 
 /**
  * One read for everything a generation needs: thread, model, replayable
@@ -32,6 +33,9 @@ export const forGeneration = internalQuery({
     ),
     skills: v.array(v.object({ name: v.string(), body: v.string() })),
     memories: v.array(v.string()),
+    // Collections the active skills point at. Empty means "search everything",
+    // which is also what a thread with no skills gets.
+    collectionIds: v.array(v.id("collections")),
   }),
   handler: async (ctx, { threadId, userId, historyLimit }) => {
     const thread = await ctx.db.get(threadId);
@@ -96,6 +100,43 @@ export const forGeneration = internalQuery({
       messages,
       skills,
       memories: memoryDocs.map((m) => m.text),
+      collectionIds: [
+        ...new Set(
+          skillDocs
+            .filter((s): s is Doc<"skills"> => s !== null && s.enabled)
+            .map((s) => s.collectionId)
+            .filter((id): id is Id<"collections"> => id !== undefined),
+        ),
+      ],
+    };
+  },
+});
+
+/**
+ * The two facts the router needs before it runs, and only those.
+ *
+ * Read separately from `forGeneration` because the order matters: the router
+ * may activate a skill, and `forGeneration` must run *after* that to see the
+ * collection the new skill scopes retrieval to.
+ */
+export const retrievalPlan = internalQuery({
+  args: { threadId: v.id("threads"), userId: v.id("users") },
+  returns: v.object({ mode: retrievalMode, hasDocuments: v.boolean() }),
+  handler: async (ctx, { threadId, userId }) => {
+    const thread = await ctx.db.get(threadId);
+    if (thread === null || thread.userId !== userId) {
+      return { mode: "off" as const, hasDocuments: false };
+    }
+    const ready = await ctx.db
+      .query("documents")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .filter((q) => q.eq(q.field("status"), "ready"))
+      .first();
+    return {
+      // An incognito thread does not read memories; reading the document
+      // library would be the same leak by another route.
+      mode: thread.incognito === true ? ("off" as const) : (thread.retrieval ?? "auto"),
+      hasDocuments: ready !== null,
     };
   },
 });

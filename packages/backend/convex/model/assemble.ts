@@ -132,6 +132,18 @@ export interface StoredMessage {
   readonly blocks: readonly StoredBlock[];
 }
 
+function appendToLastUserTurn(messages: Anthropic.MessageParam[], text: string): void {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message?.role !== "user" || !Array.isArray(message.content)) continue;
+    messages[i] = {
+      role: "user",
+      content: [...message.content, { type: "text", text }],
+    };
+    return;
+  }
+}
+
 /**
  * Stored rows -> Anthropic wire format. Thinking blocks are dropped on replay:
  * they are rendered in the UI but are not valid input for a different model,
@@ -141,6 +153,7 @@ export function toAnthropicMessages(
   stored: readonly StoredMessage[],
   summary: string | undefined,
   answerLanguage?: AnswerLanguage,
+  retrieved?: string,
 ): Anthropic.MessageParam[] {
   const messages: Anthropic.MessageParam[] = [];
 
@@ -183,27 +196,26 @@ export function toAnthropicMessages(
     if (content.length > 0) messages.push({ role: message.role, content });
   }
 
+  // Retrieved passages ride on the last user turn rather than in the system
+  // array: they change every message, and the system array's leading blocks are
+  // cached. Above them, this would invalidate the persona and skills prefix on
+  // every turn — the exact failure the block order at the top of this file
+  // exists to prevent.
+  if (retrieved !== undefined && retrieved.length > 0) {
+    appendToLastUserTurn(messages, retrieved);
+  }
+
   // The language rule rides on the last user turn, the same way
   // SCREENSHOT_DIRECTIVE does. In the system prompt it sat before the whole
   // conversation and lost: a thread of Romanian answers kept pulling the next
-  // one back to Romanian. Nothing outranks the final user turn.
+  // one back to Romanian. Nothing outranks the final user turn — so it is
+  // appended after the passages, and stays last.
   const chosen = englishNameFor(answerLanguage ?? "auto");
   if (chosen !== null) {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const message = messages[i];
-      if (message?.role !== "user" || !Array.isArray(message.content)) continue;
-      messages[i] = {
-        role: "user",
-        content: [
-          ...message.content,
-          {
-            type: "text",
-            text: `[Answer this in ${chosen}. Not in the language of this message, and not in the language of the previous replies — in ${chosen}. Keep code and technical terms in English.]`,
-          },
-        ],
-      };
-      break;
-    }
+    appendToLastUserTurn(
+      messages,
+      `[Answer this in ${chosen}. Not in the language of this message, and not in the language of the previous replies — in ${chosen}. Keep code and technical terms in English.]`,
+    );
   }
 
   return messages;

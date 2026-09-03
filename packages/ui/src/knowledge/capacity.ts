@@ -73,6 +73,22 @@ export function formatBytes(bytes: number): string {
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }
 
+/**
+ * What an ingest cost, from the tokens Voyage billed.
+ *
+ * The rate is a constant rather than a lookup because there is nowhere to look
+ * it up from: Voyage does not report spend per request. Correct it here if
+ * their pricing moves — one number, one place.
+ */
+export const VOYAGE_USD_PER_MTOK = 0.18;
+
+export function formatEmbedCost(tokens: number): string {
+  const usd = (tokens / 1_000_000) * VOYAGE_USD_PER_MTOK;
+  // Sub-cent is the normal case for a personal library; "$0.00" reads as free
+  // and would hide the one document that is not.
+  return usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`;
+}
+
 /** Below this the average is one file's size, not a library's shape. */
 const MIN_SAMPLE = 3;
 

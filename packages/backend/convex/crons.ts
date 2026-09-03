@@ -18,6 +18,19 @@ crons.daily(
   {},
 );
 
+/**
+ * Chunks whose document is gone. `removeDocument` cascades, so this only ever
+ * finds the residue of an interrupted ingest or a dashboard delete — but an
+ * orphaned chunk stays in the vector index and can be cited by a search, which
+ * makes it a correctness problem rather than a housekeeping one.
+ */
+crons.daily(
+  "purge orphaned chunks",
+  { hourUTC: 4, minuteUTC: 20 },
+  internal.knowledge.purgeOrphans,
+  {},
+);
+
 /** PRD §6.3: one-time desktop codes live five minutes; sweep the leftovers. */
 crons.hourly("reap expired desktop codes", { minuteUTC: 17 }, internal.desktopAuth.reapExpiredCodes, {});
 

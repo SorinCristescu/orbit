@@ -21,6 +21,11 @@ export const skillFrontmatter = z.object({
   description: z.string().trim().min(10, "description must say when to use the skill").max(600),
   model: z.string().refine(isModelId, "model is not a known model id").optional(),
   auto_activate: z.boolean().default(false),
+  // A collection *name*, not an id: a skill file is portable, and an id from
+  // another deployment would be meaningless. Naming it here means the skill
+  // declares its own knowledge rather than depending on a dropdown someone
+  // remembered to set.
+  knowledge: z.string().trim().min(1).max(120).optional(),
 });
 export type SkillFrontmatter = z.infer<typeof skillFrontmatter>;
 

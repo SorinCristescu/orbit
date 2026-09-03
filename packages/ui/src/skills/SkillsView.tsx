@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Plus, RotateCcw, Sparkles, Trash2, Upload } from "lucide-react";
+import { Plus, RotateCcw, Search, Sparkles, Trash2, Upload, X } from "lucide-react";
 import type { Id } from "@orbit/backend/dataModel";
 import { Button } from "../components/ui/Button";
 import { EmptyState } from "../state/EmptyState";
@@ -11,6 +11,7 @@ import { SkillEditor } from "./SkillEditor";
 
 export interface SkillRow {
   readonly _id: Id<"skills">;
+  readonly _creationTime: number;
   readonly slug: string;
   readonly name: string;
   readonly description: string;
@@ -20,6 +21,25 @@ export interface SkillRow {
   readonly hasPreviousVersion: boolean;
   readonly buttonLabel?: string;
 }
+
+type SortKey = "name-asc" | "name-desc" | "newest" | "oldest";
+
+const byName = (a: SkillRow, b: SkillRow) =>
+  a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+
+const SORTS: Record<SortKey, (a: SkillRow, b: SkillRow) => number> = {
+  "name-asc": byName,
+  "name-desc": (a, b) => byName(b, a),
+  newest: (a, b) => b._creationTime - a._creationTime,
+  oldest: (a, b) => a._creationTime - b._creationTime,
+};
+
+const SORT_LABELS = [
+  ["name-asc", "Name A–Z"],
+  ["name-desc", "Name Z–A"],
+  ["newest", "Newest first"],
+  ["oldest", "Oldest first"],
+] as const;
 
 export interface SkillsViewProps {
   readonly skills: readonly SkillRow[] | undefined;
@@ -50,8 +70,21 @@ export function SkillsView({
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<Id<"skills"> | null>(null);
   const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<SortKey>("name-asc");
 
   const pinnedCount = (skills ?? []).filter((s) => s.buttonLabel !== undefined).length;
+
+  const term = search.trim().toLowerCase();
+  const matches =
+    term === ""
+      ? (skills ?? [])
+      : (skills ?? []).filter(
+          (s) => s.name.toLowerCase().includes(term) || s.slug.toLowerCase().includes(term),
+        );
+  // Copy before sorting: the array is the live query result, which must not be
+  // mutated in place.
+  const visible = [...matches].sort(SORTS[sort]);
 
   const pick = async (file: File | undefined) => {
     if (file === undefined) return;
@@ -70,18 +103,53 @@ export function SkillsView({
         </span>
       </header>
 
-      <div className="mx-auto w-full max-w-(--container-content) flex-1 overflow-y-auto px-4 py-6 sm:px-6">
-        <div className="flex items-start justify-between gap-4">
-          <p className="text-fg-muted max-w-prose text-sm">
-            Markdown with frontmatter. Type <code className="text-fg">/slug</code> in the composer
-            to activate one, or pin up to {MAX_BUTTONS} as buttons on the new-thread screen.
-          </p>
-          <div className="flex shrink-0 gap-2">
-            <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
-              <Plus /> New skill
-            </Button>
+      <div className="mx-auto flex w-full min-h-0 max-w-(--container-content) flex-1 flex-col px-4 py-5 sm:px-6">
+        <p className="text-fg-muted truncate text-sm">
+          Markdown with frontmatter. Type <code className="text-fg">/slug</code> in the composer to
+          activate one, or pin up to {MAX_BUTTONS} as buttons on the new-thread screen.
+        </p>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-1 sm:max-w-64">
+            <Search className="text-fg-subtle pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by name"
+              aria-label="Search skills by name"
+              className="border-border bg-canvas text-fg placeholder:text-fg-subtle focus:border-border-strong w-full rounded-md border py-1.5 pr-7 pl-7 text-xs outline-none focus:ring-2 focus:ring-(--ring)"
+            />
+            {search !== "" && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="Clear search"
+                className="text-fg-subtle hover:text-fg absolute top-1/2 right-1.5 -translate-y-1/2"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as SortKey)}
+            aria-label="Sort skills"
+            className="border-border bg-canvas text-fg-muted focus:border-border-strong shrink-0 rounded-md border px-2 py-1.5 text-xs outline-none focus:ring-2 focus:ring-(--ring)"
+          >
+            {SORT_LABELS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+
+          <div className="ml-auto flex shrink-0 gap-2">
             <Button variant="outline" size="sm" disabled={busy} onClick={() => input.current?.click()}>
               {busy ? <Spinner className="size-3.5" /> : <Upload />} Upload
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
+              <Plus /> New skill
             </Button>
           </div>
         </div>
@@ -94,40 +162,47 @@ export function SkillsView({
           onChange={(e) => void pick(e.target.files?.[0])}
         />
 
-        {skills === undefined ? (
-          <div className="flex justify-center py-12">
-            <Spinner className="text-fg-subtle" />
-          </div>
-        ) : skills.length === 0 ? (
-          <div className="mt-6">
-            <EmptyState
-              title="No skills yet"
-              description="Start from a template, or upload a .md file with name, slug and description in its frontmatter."
-              action={
-                <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
-                  <Plus /> New skill
-                </Button>
-              }
-            />
-          </div>
-        ) : (
-          <ul className="border-border divide-border mt-6 divide-y rounded-lg border">
-            {skills.map((skill) => (
-              <SkillItem
-                key={skill._id}
-                skill={skill}
-                atCap={pinnedCount >= MAX_BUTTONS}
-                onOpen={() => setEditing(skill._id)}
-                onSetButton={(label) => onSetButton(skill._id, label)}
-                onToggleEnabled={(enabled) => onToggleEnabled(skill._id, enabled)}
-                onRevert={() => onRevert(skill._id)}
-                onDelete={() => onDelete(skill._id)}
-              />
-            ))}
-          </ul>
-        )}
-
         {uploadError !== null && <p className="text-danger mt-3 text-sm">{uploadError}</p>}
+
+        {/* Only the list scrolls, so the description and the actions stay put. */}
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-4">
+          {skills === undefined ? (
+            <div className="flex justify-center py-12">
+              <Spinner className="text-fg-subtle" />
+            </div>
+          ) : visible.length === 0 ? (
+            <EmptyState
+              title={skills.length === 0 ? "No skills yet" : "Nothing matches that"}
+              description={
+                skills.length === 0
+                  ? "Start from a template, or upload a .md file with name, slug and description in its frontmatter."
+                  : "No skill has that in its name."
+              }
+              {...(skills.length === 0 && {
+                action: (
+                  <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
+                    <Plus /> New skill
+                  </Button>
+                ),
+              })}
+            />
+          ) : (
+            <ul className="border-border divide-border divide-y rounded-lg border">
+              {visible.map((skill) => (
+                <SkillItem
+                  key={skill._id}
+                  skill={skill}
+                  atCap={pinnedCount >= MAX_BUTTONS}
+                  onOpen={() => setEditing(skill._id)}
+                  onSetButton={(label) => onSetButton(skill._id, label)}
+                  onToggleEnabled={(enabled) => onToggleEnabled(skill._id, enabled)}
+                  onRevert={() => onRevert(skill._id)}
+                  onDelete={() => onDelete(skill._id)}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
 
       <SkillEditor

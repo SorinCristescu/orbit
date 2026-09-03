@@ -1,7 +1,14 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api.js";
 import type { Doc, Id } from "./_generated/dataModel.js";
-import { action, internalAction, internalMutation, mutation, query } from "./_generated/server.js";
+import {
+  action,
+  internalAction,
+  internalMutation,
+  internalQuery,
+  mutation,
+  query,
+} from "./_generated/server.js";
 import { requireUser } from "./lib/identity.js";
 import { chunkDocument } from "./lib/chunking.js";
 import { extractDocument } from "./lib/extract.js";
@@ -34,6 +41,7 @@ const documentShape = v.object({
   error: v.optional(v.string()),
   chunkCount: v.optional(v.number()),
   indexBytes: v.optional(v.number()),
+  embedTokens: v.optional(v.number()),
   extraction: v.optional(v.union(v.literal("text"), v.literal("vision"))),
   processedAt: v.optional(v.number()),
 });
@@ -143,6 +151,7 @@ export const listDocuments = query({
       ...(d.error === undefined ? {} : { error: d.error }),
       ...(d.chunkCount === undefined ? {} : { chunkCount: d.chunkCount }),
       ...(d.indexBytes === undefined ? {} : { indexBytes: d.indexBytes }),
+      ...(d.embedTokens === undefined ? {} : { embedTokens: d.embedTokens }),
       ...(d.extraction === undefined ? {} : { extraction: d.extraction }),
       ...(d.processedAt === undefined ? {} : { processedAt: d.processedAt }),
     }));
@@ -311,15 +320,20 @@ export const setStatus = internalMutation({
     error: v.optional(v.string()),
     chunkCount: v.optional(v.number()),
     indexBytes: v.optional(v.number()),
+    embedTokens: v.optional(v.number()),
     extraction: v.optional(v.union(v.literal("text"), v.literal("vision"))),
   },
   returns: v.null(),
-  handler: async (ctx, { documentId, status, error, chunkCount, indexBytes, extraction }) => {
+  handler: async (
+    ctx,
+    { documentId, status, error, chunkCount, indexBytes, embedTokens, extraction },
+  ) => {
     await ctx.db.patch(documentId, {
       status,
       error,
       ...(chunkCount === undefined ? {} : { chunkCount }),
       ...(indexBytes === undefined ? {} : { indexBytes }),
+      ...(embedTokens === undefined ? {} : { embedTokens }),
       ...(extraction === undefined ? {} : { extraction }),
       ...(status === "ready" ? { processedAt: Date.now() } : {}),
     });
@@ -408,7 +422,8 @@ export const ingest = internalAction({
         });
       }
 
-      const embeddings = await embedDocument(chunks.map((c) => c.text));
+      const embedded = await embedDocument(chunks.map((c) => c.text));
+      const embeddings = embedded.embeddings;
 
       // Written in batches: a mutation caps at 16k writes and 16 MB, and one
       // embedding is ~8 KB, so a large document would blow the transaction.
@@ -431,6 +446,7 @@ export const ingest = internalAction({
         status: "ready",
         chunkCount: chunks.length,
         indexBytes: chunks.length * BYTES_PER_EMBEDDING,
+        embedTokens: embedded.tokens,
         extraction: extracted.method,
       });
     } catch (error) {
@@ -481,6 +497,88 @@ export const clearChunks = internalMutation({
       .withIndex("by_document", (q) => q.eq("documentId", documentId))
       .collect();
     for (const chunk of existing) await ctx.db.delete(chunk._id);
+    return null;
+  },
+});
+
+// ------------------------------------------------------------------ retrieval
+
+/**
+ * Hydrate the rows a vector search matched.
+ *
+ * `ctx.vectorSearch` returns only `{_id, _score}` — the text lives in the row,
+ * and the title lives one hop further on the document. Both are fetched here in
+ * one query so the action makes a single round trip after the search.
+ *
+ * The ownership re-check is not redundant with the search filter: this is the
+ * point where chunk text becomes prompt content, and a filter is easier to get
+ * wrong at a call site than a guard is here.
+ */
+export const chunksByIds = internalQuery({
+  args: {
+    chunkIds: v.array(v.id("chunks")),
+    userId: v.id("users"),
+    // Convex vector filters allow equality and `or`, but not `and`, so
+    // "this user AND these collections" cannot be one expression. The search
+    // filters on userId — the half that must never be wrong — and the
+    // collection scope is applied here instead.
+    collectionIds: v.optional(v.array(v.id("collections"))),
+  },
+  returns: v.array(
+    v.object({
+      chunkId: v.id("chunks"),
+      documentId: v.id("documents"),
+      title: v.string(),
+      text: v.string(),
+    }),
+  ),
+  handler: async (ctx, { chunkIds, userId, collectionIds }) => {
+    const scope = collectionIds === undefined || collectionIds.length === 0 ? null : new Set<string>(collectionIds);
+    const titles = new Map<string, string>();
+    const out = [];
+    for (const chunkId of chunkIds) {
+      const chunk = await ctx.db.get(chunkId);
+      if (chunk === null || chunk.userId !== userId) continue;
+      if (scope !== null && (chunk.collectionId === undefined || !scope.has(chunk.collectionId))) {
+        continue;
+      }
+      let title = titles.get(chunk.documentId);
+      if (title === undefined) {
+        const doc = await ctx.db.get(chunk.documentId);
+        if (doc === null) continue;
+        title = doc.title;
+        titles.set(chunk.documentId, title);
+      }
+      out.push({ chunkId: chunk._id, documentId: chunk.documentId, title, text: chunk.text });
+    }
+    return out;
+  },
+});
+
+// -------------------------------------------------------------------- sweeping
+
+/**
+ * Chunks and blobs whose document is gone.
+ *
+ * `removeDocument` cascades, so in the normal path there is nothing to find.
+ * This exists for the paths that cannot cascade: an ingest killed mid-write, a
+ * row deleted from the dashboard, a bug. Orphaned chunks are worse than wasted
+ * bytes — they stay in the vector index and can be cited by a search.
+ */
+export const purgeOrphans = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const chunks = await ctx.db.query("chunks").take(4000);
+    const alive = new Map<string, boolean>();
+    for (const chunk of chunks) {
+      let ok = alive.get(chunk.documentId);
+      if (ok === undefined) {
+        ok = (await ctx.db.get(chunk.documentId)) !== null;
+        alive.set(chunk.documentId, ok);
+      }
+      if (!ok) await ctx.db.delete(chunk._id);
+    }
     return null;
   },
 });

@@ -6,6 +6,7 @@ import { requireOwnedThread, requireUser } from "./lib/identity.js";
 import { DEFAULT_MODEL, modelId } from "./model/ids.js";
 import { defaultReasoningFor, effortLevel, thinkingMode } from "./model/reasoning.js";
 import { answerLanguage } from "./model/languages.js";
+import { retrievalMode } from "./model/retrieval.js";
 
 const threadShape = v.object({
   _id: v.id("threads"),
@@ -25,6 +26,7 @@ const threadShape = v.object({
   thinking: v.optional(thinkingMode),
   effort: v.optional(effortLevel),
   answerLanguage: v.optional(answerLanguage),
+  retrieval: v.optional(retrievalMode),
 });
 
 export const create = mutation({
@@ -39,6 +41,7 @@ export const create = mutation({
     thinking: v.optional(thinkingMode),
     effort: v.optional(effortLevel),
     answerLanguage: v.optional(answerLanguage),
+    retrieval: v.optional(retrievalMode),
   },
   returns: v.id("threads"),
   handler: async (ctx, args) => {
@@ -57,7 +60,27 @@ export const create = mutation({
       ...(args.thinking === undefined ? {} : { thinking: args.thinking }),
       ...(args.effort === undefined ? {} : { effort: args.effort }),
       ...(args.answerLanguage === undefined ? {} : { answerLanguage: args.answerLanguage }),
+      ...(args.retrieval === undefined ? {} : { retrieval: args.retrieval }),
     });
+  },
+});
+
+/**
+ * Whether this thread may search the knowledge base.
+ *
+ * Three states rather than a switch: "auto" lets a cheap router decide per
+ * message, which is right almost always; "always" and "off" exist for the two
+ * cases where the user knows better than the router and should not have to
+ * phrase the question to persuade it.
+ */
+export const setRetrieval = mutation({
+  args: { threadId: v.id("threads"), retrieval: retrievalMode },
+  returns: v.null(),
+  handler: async (ctx, { threadId, retrieval }) => {
+    const user = await requireUser(ctx);
+    await requireOwnedThread(ctx, threadId, user._id);
+    await ctx.db.patch(threadId, { retrieval });
+    return null;
   },
 });
 

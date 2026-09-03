@@ -1,6 +1,6 @@
 "use client";
 
-import { Brain, Check, ChevronRight, Copy, RotateCw, Sparkles, Volume2, X } from "lucide-react";
+import { Brain, Check, ChevronRight, Copy, FileText, RotateCw, Sparkles, Volume2, X } from "lucide-react";
 import { useState } from "react";
 import { cn } from "../lib/cn";
 import type { Message } from "../hooks/useMessages";
@@ -105,6 +105,27 @@ export function AssistantMessage({
       ) : (
         <div className={cn(isStreaming && "orbit-caret")}>
           <Markdown content={text} />
+        </div>
+      )}
+
+      {/* Citations. Rendered while streaming too: the sources are known before
+          the first token, so a 30-second answer can show what it is reading
+          from rather than making the grounding a surprise at the end. */}
+      {message.sources !== undefined && message.sources.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="text-fg-subtle text-xs">
+            {message.sources.length === 1 ? "Source" : "Sources"}
+          </span>
+          {message.sources.map((source, i) => (
+            <span
+              key={source.documentId}
+              className="border-border bg-raised text-fg-muted inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs"
+            >
+              <FileText className="size-3 shrink-0" aria-hidden />
+              <span className="text-fg-subtle">[{i + 1}]</span>
+              {source.title}
+            </span>
+          ))}
         </div>
       )}
 

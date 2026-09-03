@@ -6,6 +6,7 @@ import type { Id } from "@orbit/backend/dataModel";
 import type { ModelId } from "@orbit/backend/models";
 import { defaultReasoningFor } from "@orbit/backend/reasoning";
 import type { AnswerLanguage } from "@orbit/backend/languages";
+import type { RetrievalMode } from "./chat/RetrievalPicker";
 import { cn } from "./lib/cn";
 import { Button } from "./components/ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./components/ui/Dialog";
@@ -70,6 +71,7 @@ export function AppShell({
     "low" | "medium" | "high" | "xhigh" | "max" | null
   >(null);
   const [pendingLanguage, setPendingLanguage] = useState<AnswerLanguage | null>(null);
+  const [pendingRetrieval, setPendingRetrieval] = useState<RetrievalMode | null>(null);
   const [attachments, setAttachments] = useState<readonly (PendingImage & { block: ImageBlock })[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const composerRef = useRef<ComposerHandle>(null);
@@ -123,6 +125,8 @@ export function AppShell({
       : (reasoning ?? null);
   const effectiveLanguage: AnswerLanguage =
     threadId === null ? (pendingLanguage ?? "auto") : (thread?.answerLanguage ?? "auto");
+  const effectiveRetrieval: RetrievalMode =
+    threadId === null ? (pendingRetrieval ?? "auto") : (thread?.retrieval ?? "auto");
 
   /**
    * Deliberately creates nothing: an empty row would show up in the sidebar and
@@ -160,12 +164,14 @@ export function AppShell({
           ...(pendingThinking === null ? {} : { thinking: pendingThinking }),
           ...(pendingEffort === null ? {} : { effort: pendingEffort }),
           ...(pendingLanguage === null ? {} : { answerLanguage: pendingLanguage }),
+          ...(pendingRetrieval === null ? {} : { retrieval: pendingRetrieval }),
         });
         setPendingSkillIds([]);
         setPendingModel(null);
         setPendingThinking(null);
         setPendingEffort(null);
         setPendingLanguage(null);
+        setPendingRetrieval(null);
         onNavigate(target);
       }
       await stream.send({
@@ -176,7 +182,7 @@ export function AppShell({
         ...(voice === undefined ? {} : { voice }),
       });
     },
-    [threadId, threadActions, onNavigate, stream, pendingSkillIds, skills, pendingModel, pendingThinking, pendingEffort, pendingLanguage],
+    [threadId, threadActions, onNavigate, stream, pendingSkillIds, skills, pendingModel, pendingThinking, pendingEffort, pendingLanguage, pendingRetrieval],
   );
 
   /** PRD §5 F6: one transcribe path for the composer mic and the hotkey HUD. */
@@ -822,6 +828,11 @@ export function AppShell({
             onAnswerLanguageChange={(language) => {
               if (threadId === null) setPendingLanguage(language);
               else void threadActions.setAnswerLanguage({ threadId, language });
+            }}
+            retrieval={effectiveRetrieval}
+            onRetrievalChange={(retrieval) => {
+              if (threadId === null) setPendingRetrieval(retrieval);
+              else void threadActions.setRetrieval({ threadId, retrieval });
             }}
             autoFocus
             key={threadId ?? "new"}

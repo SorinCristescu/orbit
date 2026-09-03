@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { modelId } from "./model/ids.js";
 import { effortLevel, thinkingMode } from "./model/reasoning.js";
 import { answerLanguage } from "./model/languages.js";
+import { retrievalMode } from "./model/retrieval.js";
 
 /**
  * PRD §4 verbatim, with three additions the PRD's prose requires but its code
@@ -60,6 +61,9 @@ export default defineSchema({
     answerLanguage: v.optional(answerLanguage),
     // PRD §6.5: per-thread flag that skips memory extraction.
     incognito: v.optional(v.boolean()),
+    // Whether a turn may search the knowledge base. Unset means "auto": a cheap
+    // router decides per message. See model/retrieval.ts.
+    retrieval: v.optional(retrievalMode),
     // Unsent composer text, synced so a draft started on one device can be
     // finished on another. Debounced client-side; never per keystroke.
     draft: v.optional(v.string()),
@@ -105,6 +109,11 @@ export default defineSchema({
     stopReason: v.optional(v.string()),
     // PRD §5 F3 AC2: a fact the model suggested keeping; inert until ⌥↵.
     proposedMemory: v.optional(v.string()),
+    // Documents this answer was grounded in. The title is denormalised so a
+    // citation still reads correctly after the document is deleted.
+    sources: v.optional(
+      v.array(v.object({ documentId: v.id("documents"), title: v.string() })),
+    ),
     usage: v.optional(
       v.object({
         inputTokens: v.number(),
@@ -205,6 +214,9 @@ export default defineSchema({
     // Bytes of embedding this document occupies, so the capacity gauge can be
     // computed without reading every chunk row back.
     indexBytes: v.optional(v.number()),
+    // Voyage tokens spent embedding this document, so the Knowledge view can
+    // show what an ingest actually cost rather than guessing from byte size.
+    embedTokens: v.optional(v.number()),
     // How the text was obtained. A PDF read as images is worth knowing about
     // when its chunks turn out to be garbage months from now.
     extraction: v.optional(v.union(v.literal("text"), v.literal("vision"))),

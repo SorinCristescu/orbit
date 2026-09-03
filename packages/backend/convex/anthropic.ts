@@ -17,6 +17,7 @@ import { CHEAP_MODEL, CONTEXT_COLLAPSE_THRESHOLD_TOKENS, isModelId, type ModelId
 import { humanizeProviderError } from "./lib/errors.js";
 import { enforceLimit } from "./rateLimit.js";
 import { browserAction, jsonError, sseHeaders } from "./lib/http.js";
+import { NOTHING, retrieve } from "./lib/retrieval.js";
 
 /** House style: Zod at every trust boundary. This one faces the public internet. */
 const askRequest = z.object({
@@ -24,6 +25,21 @@ const askRequest = z.object({
   modelOverride: z.string().refine(isModelId, "Unknown model").optional(),
   historyLimit: z.number().int().positive().max(400).optional(),
 });
+
+/** The question to search on: the newest user turn's text, nothing older. */
+function latestUserText(
+  messages: readonly { role: string; blocks: readonly { type: string; text?: string }[] }[],
+): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message?.role !== "user") continue;
+    return message.blocks
+      .filter((b) => b.type === "text" && b.text !== undefined)
+      .map((b) => b.text)
+      .join("\n");
+  }
+  return "";
+}
 
 function sse(event: Record<string, unknown>): Uint8Array {
   return new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
@@ -66,13 +82,43 @@ export const ask = browserAction(async (ctx, request) => {
     return jsonError(429, "RATE_LIMITED", "Slow down a moment, then retry.");
   }
 
-  await autoActivateSkills(ctx, user._id, threadId);
+  const plan = await ctx.runQuery(internal.lib.context.retrievalPlan, {
+    threadId,
+    userId: user._id,
+  });
+  const routed = await routeTurn(
+    ctx,
+    user._id,
+    threadId,
+    plan.mode === "auto" && plan.hasDocuments,
+  );
 
+  // The router runs first because it can activate a skill, and a skill can
+  // scope retrieval to a collection — so the collections are read after it.
   const context = await ctx.runQuery(internal.lib.context.forGeneration, {
     threadId,
     userId: user._id,
     ...(parsed.historyLimit === undefined ? {} : { historyLimit: parsed.historyLimit }),
   });
+
+  // A skill that names a collection has *declared* it leans on those documents,
+  // so under "auto" that declaration decides rather than the router: the user
+  // already answered the question the router would be asked.
+  const skillWantsKnowledge = context.collectionIds.length > 0;
+  const shouldRetrieve =
+    plan.hasDocuments &&
+    (plan.mode === "always" ||
+      (plan.mode === "auto" && (skillWantsKnowledge || routed.search)));
+  let retrieved = NOTHING;
+  if (shouldRetrieve) {
+    try {
+      retrieved = await retrieve(ctx, user._id, latestUserText(context.messages), context.collectionIds);
+    } catch {
+      // Voyage being down must not cost the user their turn. The answer is
+      // simply ungrounded, and says so by carrying no citations.
+      retrieved = NOTHING;
+    }
+  }
 
   const model: ModelId = parsed.modelOverride ?? context.model;
   const isFirstExchange = context.messages.length <= 1;
@@ -81,6 +127,9 @@ export const ask = browserAction(async (ctx, request) => {
     threadId,
     userId: user._id,
     model,
+    ...(retrieved.sources.length === 0
+      ? {}
+      : { sources: retrieved.sources.map((s) => ({ documentId: s.documentId as Id<"documents">, title: s.title })) }),
   });
 
   const system = buildSystem(
@@ -93,7 +142,12 @@ export const ask = browserAction(async (ctx, request) => {
     context.skills,
     context.memories,
   );
-  const messages = toAnthropicMessages(context.messages, context.summary, context.answerLanguage);
+  const messages = toAnthropicMessages(
+    context.messages,
+    context.summary,
+    context.answerLanguage,
+    retrieved.turn ?? undefined,
+  );
 
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -237,30 +291,40 @@ export const generateTitle = internalAction({
   },
 });
 
-const classifierOutput = z.array(z.string());
+const routerOutput = z.object({
+  skills: z.array(z.string()).default([]),
+  search: z.boolean().default(false),
+});
 
 /**
- * PRD §5 F8 auto-activation with progressive disclosure: Haiku sees the new
+ * One cheap call routes the turn: which skills to activate, and whether to
+ * search the knowledge base.
+ *
+ * PRD §5 F8 auto-activation with progressive disclosure — Haiku sees the new
  * user turn and the *descriptions* of enabled auto-activate skills; only the
- * skills it picks have their bodies loaded into the real request.
+ * skills it picks have their bodies loaded into the real request. The retrieval
+ * decision rides along rather than costing a second round trip: both questions
+ * are "does this message call for X", asked of the same text.
  *
  * ponytail: every candidate description is sent, no vector pre-filter. Fine
  * for tens of skills; add @convex-dev/rag over descriptions past ~50.
  */
-async function autoActivateSkills(
+async function routeTurn(
   ctx: { runQuery: ActionCtx["runQuery"]; runMutation: ActionCtx["runMutation"] },
   userId: Id<"users">,
   threadId: Id<"threads">,
-): Promise<void> {
+  /** Whether asking about search is even meaningful — an empty library is not. */
+  askAboutSearch: boolean,
+): Promise<{ search: boolean }> {
   const thread = await ctx.runQuery(internal.threads.getInternal, { threadId });
-  if (thread === null) return;
+  if (thread === null) return { search: false };
   const candidates: { _id: Id<"skills">; slug: string; description: string }[] = await ctx.runQuery(
     internal.skills.autoCandidates,
     { userId, exclude: thread.activeSkillIds },
   );
-  if (candidates.length === 0) return;
+  if (candidates.length === 0 && !askAboutSearch) return { search: false };
   const userText = await ctx.runQuery(internal.messages.latestUserText, { threadId });
-  if (userText.trim().length === 0) return;
+  if (userText.trim().length === 0) return { search: false };
 
   try {
     const raw = await generateText({
@@ -270,8 +334,13 @@ async function autoActivateSkills(
         {
           type: "text",
           text:
-            "You route a user's message to zero or more skills. Reply with a JSON array of the matching skill slugs and nothing else. " +
-            "Pick a skill only when its description clearly applies; when in doubt reply [].",
+            "You route a user's message. Reply with JSON only, of the form " +
+            '{"skills": ["slug", ...], "search": true|false}' +
+            ", and nothing else.\n" +
+            "skills: the slugs whose description clearly applies to the message. When in doubt, [].\n" +
+            "search: true when answering well needs the user's own uploaded documents — their notes, " +
+            "papers, contracts, resume, or anything personal or project-specific that a general model " +
+            "could not know. false for general knowledge, code, or anything the conversation already contains.",
         },
       ],
       messages: [
@@ -281,20 +350,26 @@ async function autoActivateSkills(
             {
               type: "text",
               text:
-                `Skills:\n${candidates.map((c) => `- ${c.slug}: ${c.description}`).join("\n")}\n\n` +
+                (candidates.length === 0
+                  ? "Skills: (none)\n\n"
+                  : `Skills:\n${candidates.map((c) => `- ${c.slug}: ${c.description}`).join("\n")}\n\n`) +
                 `Message:\n${userText.slice(0, 4000)}`,
             },
           ],
         },
       ],
     });
-    const slugs = classifierOutput.parse(JSON.parse(raw.trim().replace(/^```(?:json)?|```$/g, "")));
-    const picked = candidates.filter((c) => slugs.includes(c.slug)).map((c) => c._id);
+    const routed = routerOutput.parse(JSON.parse(raw.trim().replace(/^```(?:json)?|```$/g, "")));
+    const picked = candidates.filter((c) => routed.skills.includes(c.slug)).map((c) => c._id);
     if (picked.length > 0) {
       await ctx.runMutation(internal.threads.addActiveSkills, { threadId, skillIds: picked });
     }
+    return { search: askAboutSearch && routed.search };
   } catch {
     // A routing miss costs nothing but a manual /slug; never block the turn.
+    // Failing closed on search is the cheap side of the trade: an un-grounded
+    // answer, not a failed one.
+    return { search: false };
   }
 }
 

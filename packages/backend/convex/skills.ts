@@ -1,11 +1,26 @@
 import { ConvexError, v } from "convex/values";
-import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server.js";
-import { internal } from "./_generated/api.js";
+import {
+  action,
+  internalMutation,
+  internalQuery,
+  mutation,
+  query,
+  type MutationCtx,
+} from "./_generated/server.js";
+import { api, internal } from "./_generated/api.js";
 import type { Doc, Id } from "./_generated/dataModel.js";
 import { parseSkillFile } from "./lib/frontmatter.js";
 import { requireUser } from "./lib/identity.js";
 import { modelId } from "./model/ids.js";
 import { canPin, normalizeLabel } from "./model/buttons.js";
+import { enforceLimit } from "./rateLimit.js";
+
+/**
+ * A skill body rides in the system prompt of every turn it is active on, so the
+ * cap is about recurring tokens rather than storage. 40k characters is roughly
+ * 10k tokens — already more than any skill should need.
+ */
+const MAX_SKILL_FILE_CHARS = 40_000;
 
 const skillShape = v.object({
   _id: v.id("skills"),
@@ -117,6 +132,35 @@ export const setCollection = mutation({
   },
 });
 
+/**
+ * A collection name from frontmatter to an id the user owns.
+ *
+ * Matching is case-insensitive because the name is typed by a human into a
+ * markdown file, not picked from a list. A name that matches nothing is an
+ * error rather than a silent no-op: a skill that believes it is grounded and
+ * quietly is not is worse than one that refuses to install.
+ */
+async function resolveCollection(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  name: string | undefined,
+): Promise<Id<"collections"> | undefined> {
+  if (name === undefined || name.trim() === "") return undefined;
+  const wanted = name.trim().toLowerCase();
+  const collections = await ctx.db
+    .query("collections")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  const match = collections.find((c) => c.name.trim().toLowerCase() === wanted);
+  if (match === undefined) {
+    throw new ConvexError({
+      code: "COLLECTION_NOT_FOUND",
+      message: `No knowledge collection named "${name.trim()}". Create it under Knowledge, or remove the \`knowledge:\` line.`,
+    });
+  }
+  return match._id;
+}
+
 async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -131,6 +175,20 @@ export const upload = action({
   args: { text: v.string() },
   returns: v.object({ slug: v.string(), version: v.number() }),
   handler: async (ctx, { text }): Promise<{ slug: string; version: number }> => {
+    const user: Doc<"users"> | null = await ctx.runQuery(api.users.current, {});
+    if (user === null) {
+      throw new ConvexError({ code: "UNAUTHENTICATED", message: "Sign in to continue." });
+    }
+    // PRD §3.5, and the only public write path that had neither: uploads spend
+    // storage and every active skill body is re-sent on every turn, so an
+    // oversized one is a recurring cost, not a one-off.
+    await enforceLimit(ctx, "upload", user._id);
+    if (text.length > MAX_SKILL_FILE_CHARS) {
+      throw new ConvexError({
+        code: "SKILL_TOO_LARGE",
+        message: `A skill is capped at ${Math.floor(MAX_SKILL_FILE_CHARS / 1000)}k characters — it is loaded into the prompt on every turn that uses it.`,
+      });
+    }
     const parsed = parseSkillFile(text);
     if (!parsed.ok) {
       throw new ConvexError({
@@ -147,6 +205,7 @@ export const upload = action({
       body: parsed.body,
       autoActivate: parsed.data.auto_activate,
       ...(parsed.data.model === undefined ? {} : { preferredModel: parsed.data.model }),
+      ...(parsed.data.knowledge === undefined ? {} : { knowledge: parsed.data.knowledge }),
       storageId,
       checksum: await sha256(text),
     });
@@ -164,16 +223,27 @@ export const upsert = internalMutation({
     preferredModel: v.optional(modelId),
     storageId: v.id("_storage"),
     checksum: v.string(),
+    // The frontmatter names a collection; the id is resolved here, where the
+    // user's own collections are readable. Resolving by name keeps the file
+    // portable between deployments.
+    knowledge: v.optional(v.string()),
   },
   returns: v.object({ slug: v.string(), version: v.number() }),
-  handler: async (ctx, args) => {
+  handler: async (ctx, { knowledge, ...args }) => {
     const user = await requireUser(ctx);
+    const collectionId = await resolveCollection(ctx, user._id, knowledge);
     const existing = await ctx.db
       .query("skills")
       .withIndex("by_user_slug", (q) => q.eq("userId", user._id).eq("slug", args.slug))
       .unique();
     if (existing === null) {
-      await ctx.db.insert("skills", { ...args, userId: user._id, version: 1, enabled: true });
+      await ctx.db.insert("skills", {
+        ...args,
+        userId: user._id,
+        version: 1,
+        enabled: true,
+        ...(collectionId === undefined ? {} : { collectionId }),
+      });
       return { slug: args.slug, version: 1 };
     }
     if (existing.checksum === args.checksum) {
@@ -182,7 +252,14 @@ export const upsert = internalMutation({
     }
     await ctx.storage.delete(existing.storageId);
     const version = existing.version + 1;
-    await ctx.db.patch(existing._id, { ...args, version, previousBody: existing.body });
+    await ctx.db.patch(existing._id, {
+      ...args,
+      version,
+      previousBody: existing.body,
+      // Undefined clears it: a `knowledge:` line removed from the file means
+      // the skill no longer scopes retrieval, not that the old scope lingers.
+      collectionId,
+    });
     return { slug: args.slug, version };
   },
 });

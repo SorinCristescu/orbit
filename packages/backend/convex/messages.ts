@@ -54,6 +54,10 @@ const messageShape = v.object({
   detectedLanguage: v.optional(v.string()),
   stopReason: v.optional(v.string()),
   proposedMemory: v.optional(v.string()),
+  // Denormalised titles, so a citation still reads after the document is gone.
+  sources: v.optional(
+    v.array(v.object({ documentId: v.id("documents"), title: v.string() })),
+  ),
   usage: v.optional(usageValidator),
 });
 
@@ -109,9 +113,19 @@ export const appendUserMessage = mutation({
 });
 
 export const createAssistantPlaceholder = internalMutation({
-  args: { threadId: v.id("threads"), userId: v.id("users"), model: modelId },
+  args: {
+    threadId: v.id("threads"),
+    userId: v.id("users"),
+    model: modelId,
+    // Written at creation rather than on finalize: the sources are known before
+    // the first token, and a row that streams for 30s should show what it is
+    // reading from while it does.
+    sources: v.optional(
+      v.array(v.object({ documentId: v.id("documents"), title: v.string() })),
+    ),
+  },
   returns: v.id("messages"),
-  handler: async (ctx, { threadId, userId, model }) => {
+  handler: async (ctx, { threadId, userId, model, sources }) => {
     return await ctx.db.insert("messages", {
       threadId,
       userId,
@@ -120,6 +134,7 @@ export const createAssistantPlaceholder = internalMutation({
       status: "pending",
       model,
       source: "keyboard",
+      ...(sources === undefined ? {} : { sources }),
     });
   },
 });

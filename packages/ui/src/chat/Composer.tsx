@@ -15,6 +15,7 @@ import { usePlatform } from "../platform/context";
 import { ModelPicker } from "./ModelPicker";
 import { ReasoningPicker, type Effort, type Thinking } from "./ReasoningPicker";
 import { LanguagePicker } from "./LanguagePicker";
+import { RetrievalPicker, type RetrievalMode } from "./RetrievalPicker";
 import { SkillPicker, type PickableSkill } from "./SkillPicker";
 import { SkillChips, type ActiveSkill } from "./SkillChips";
 
@@ -59,6 +60,8 @@ export function Composer({
   onToggleReadAloud,
   answerLanguage,
   onAnswerLanguageChange,
+  retrieval,
+  onRetrievalChange,
   pickableSkills,
   pinnedActiveSkills,
   onToggleSkill,
@@ -97,6 +100,9 @@ export function Composer({
   /** Per-thread answer language; null before a thread exists to store it on. */
   answerLanguage: AnswerLanguage | null;
   onAnswerLanguageChange: (language: AnswerLanguage) => void;
+  /** Whether this thread may search the knowledge base. */
+  retrieval: RetrievalMode;
+  onRetrievalChange: (mode: RetrievalMode) => void;
   /** Everything not pinned as a button — those are already on the empty state. */
   pickableSkills: readonly PickableSkill[];
   /** Pinned skills currently active, listed so the picker reflects the thread. */
@@ -265,6 +271,7 @@ export function Composer({
             {answerLanguage !== null && (
               <LanguagePicker value={answerLanguage} onChange={onAnswerLanguageChange} />
             )}
+            <RetrievalPicker value={retrieval} onChange={onRetrievalChange} />
             <SkillPicker
               skills={pickableSkills}
               pinnedActive={pinnedActiveSkills}

@@ -6,8 +6,9 @@ import {
   starterFields,
 } from "../skillTemplate.js";
 
+const base = { name: "Code review", slug: "review", description: "Reviews a diff before it ships", body: "Do the thing." };
+
 describe("composeSkillFile", () => {
-  const base = { name: "Code review", slug: "review", description: "Reviews a diff before it ships", body: "Do the thing." };
 
   it("round-trips through the parser the upload path uses", () => {
     // The whole point: the editor and a dragged-in file must produce the same
@@ -54,5 +55,21 @@ describe("the starter template", () => {
 
   it("keeps the author's placeholders visible rather than pretending to be finished", () => {
     expect(SKILL_TEMPLATE_BODY).toContain("<");
+  });
+});
+
+describe("declaring knowledge in the file", () => {
+  it("round-trips a collection name through the parser", () => {
+    // The point of naming a collection rather than an id: the file stays
+    // portable, and the skill carries its own grounding instead of depending
+    // on a dropdown somebody remembered to set.
+    const parsed = parseSkillFile(composeSkillFile({ ...base, knowledge: "Convex docs" }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.data.knowledge).toBe("Convex docs");
+  });
+
+  it("omits the key when no collection is named", () => {
+    expect(composeSkillFile(base)).not.toContain("knowledge:");
   });
 });
