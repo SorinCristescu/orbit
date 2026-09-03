@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut, PanelLeftClose, Plus, Search, Settings, X } from "lucide-react";
+import { BookOpen, LogOut, PanelLeftClose, Plus, Search, Settings, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 import { cn } from "../lib/cn";
 import { Button } from "../components/ui/Button";
@@ -19,6 +19,8 @@ export function Sidebar({
   actions,
   onNewThread,
   onOpenSettings,
+  onOpenSkills,
+  onOpenKnowledge,
   onSignOut,
   onCollapse,
   onSearchChange,
@@ -33,6 +35,8 @@ export function Sidebar({
   actions: ThreadActions;
   onNewThread: () => void;
   onOpenSettings: () => void;
+  onOpenSkills: () => void;
+  onOpenKnowledge: () => void;
   onSignOut: () => void;
   onCollapse?: () => void;
   onSearchChange: (term: string) => void;
@@ -133,7 +137,16 @@ export function Sidebar({
         )}
       </nav>
 
-      <div className="border-border flex items-center gap-1 border-t p-2">
+      <div className="border-border space-y-0.5 border-t p-2">
+        <Button variant="ghost" className="w-full justify-start" onClick={onOpenSkills}>
+          <Sparkles />
+          Skills
+        </Button>
+        <Button variant="ghost" className="w-full justify-start" onClick={onOpenKnowledge}>
+          <BookOpen />
+          Knowledge
+        </Button>
+        <div className="flex items-center gap-1">
         <Button variant="ghost" className="flex-1 justify-start" onClick={onOpenSettings}>
           <Settings />
           Settings
@@ -141,6 +154,7 @@ export function Sidebar({
         <Button variant="ghost" size="icon" aria-label="Sign out" onClick={onSignOut}>
           <LogOut />
         </Button>
+        </div>
       </div>
     </aside>
   );

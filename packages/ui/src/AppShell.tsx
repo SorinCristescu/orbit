@@ -15,6 +15,8 @@ import { MessageList } from "./chat/MessageList";
 import { ThreadEmptyState } from "./chat/ThreadEmptyState";
 import { CommandPalette } from "./palette/CommandPalette";
 import { SettingsDialog } from "./settings/SettingsDialog";
+import { SkillsView } from "./skills/SkillsView";
+import { KnowledgeView } from "./knowledge/KnowledgeView";
 import { HotkeyOnboarding } from "./settings/HotkeyOnboarding";
 import { Sidebar } from "./sidebar/Sidebar";
 import { ErrorState } from "./state/ErrorState";
@@ -54,6 +56,9 @@ export function AppShell({
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Local view state, not a route: the desktop renderer has no router, so this
+  // is the only shape that works identically in both shells.
+  const [view, setView] = useState<"chat" | "skills" | "knowledge">("chat");
   const [searchTerm, setSearchTerm] = useState("");
   const [pendingText, setPendingText] = useState<string | null>(null);
   // Skills chosen before a thread exists. A thread row is only worth creating
@@ -126,6 +131,7 @@ export function AppShell({
    */
   const newThread = useCallback(() => {
     onNavigate(null);
+    setView("chat");
     setPendingText(null);
     setPendingSkillIds([]);
     setMobileNavOpen(false);
@@ -460,6 +466,7 @@ export function AppShell({
   const threadActionHandlers = {
     onOpen: (id: Id<"threads">) => {
       onNavigate(id);
+      setView("chat");
       setMobileNavOpen(false);
     },
     onRename: (t: { _id: Id<"threads">; title: string }) => {
@@ -500,6 +507,14 @@ export function AppShell({
     actions: threadActionHandlers,
     onNewThread: () => void newThread(),
     onOpenSettings: () => setSettingsOpen(true),
+    onOpenSkills: () => {
+      setView("skills");
+      setMobileNavOpen(false);
+    },
+    onOpenKnowledge: () => {
+      setView("knowledge");
+      setMobileNavOpen(false);
+    },
     onSignOut: () => void orbitConfig.signOut(),
     onSearchChange: setSearchTerm,
     searchTerm,
@@ -538,6 +553,27 @@ export function AppShell({
         </Dialog>
 
         <main className="flex min-w-0 flex-1 flex-col">
+          {view === "skills" ? (
+            <SkillsView
+              skills={skills}
+              onUpload={uploadSkill}
+              onRevert={(id) => void skillActions.revert({ skillId: id })}
+              onToggleEnabled={(id, enabled) => void skillActions.setEnabled({ skillId: id, enabled })}
+              onSetButton={async (id, label) => {
+                try {
+                  await skillActions.setButton({ skillId: id, label });
+                  return null;
+                } catch (error) {
+                  const data = (error as { data?: { message?: string } }).data;
+                  return data?.message ?? "Could not update that button.";
+                }
+              }}
+              onDelete={(id) => void skillActions.remove({ skillId: id })}
+            />
+          ) : view === "knowledge" ? (
+            <KnowledgeView />
+          ) : (
+            <>
           <header
             data-titlebar
             className={cn(
@@ -747,6 +783,8 @@ export function AppShell({
             autoFocus
             key={threadId ?? "new"}
           />
+            </>
+          )}
         </main>
 
         <CommandPalette
@@ -780,21 +818,7 @@ export function AppShell({
             await updatePreferences({ patch });
           }}
           library={{
-            skills,
             memories,
-            onUploadSkill: uploadSkill,
-            onRevertSkill: (id) => void skillActions.revert({ skillId: id }),
-            onToggleSkill: (id, enabled) => void skillActions.setEnabled({ skillId: id, enabled }),
-            onSetSkillButton: async (id, label) => {
-              try {
-                await skillActions.setButton({ skillId: id, label });
-                return null;
-              } catch (error) {
-                const data = (error as { data?: { message?: string } }).data;
-                return data?.message ?? "Could not update that button.";
-              }
-            },
-            onDeleteSkill: (id) => void skillActions.remove({ skillId: id }),
             onDeleteMemory: (id) => void memoryActions.remove({ memoryId: id }),
           }}
         />
