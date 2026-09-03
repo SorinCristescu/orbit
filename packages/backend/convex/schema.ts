@@ -135,6 +135,9 @@ export default defineSchema({
     // Set ⇒ this skill shows as a button on the empty state, with this label.
     // One field rather than a boolean plus a label, which could disagree.
     buttonLabel: v.optional(v.string()),
+    // Knowledge this skill leans on. Retrieval in a thread using the skill is
+    // scoped to this collection instead of the whole library.
+    collectionId: v.optional(v.id("collections")),
   })
     .index("by_user_slug", ["userId", "slug"])
     .index("by_user_enabled", ["userId", "enabled"]),

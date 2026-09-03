@@ -19,6 +19,7 @@ const skillShape = v.object({
   preferredModel: v.optional(modelId),
   hasPreviousVersion: v.boolean(),
   buttonLabel: v.optional(v.string()),
+  collectionId: v.optional(v.id("collections")),
 });
 
 function publicShape(s: Doc<"skills">) {
@@ -34,6 +35,7 @@ function publicShape(s: Doc<"skills">) {
     ...(s.preferredModel === undefined ? {} : { preferredModel: s.preferredModel }),
     hasPreviousVersion: s.previousBody !== undefined,
     ...(s.buttonLabel === undefined ? {} : { buttonLabel: s.buttonLabel }),
+    ...(s.collectionId === undefined ? {} : { collectionId: s.collectionId }),
   };
 }
 
@@ -48,6 +50,70 @@ export const list = query({
       .withIndex("by_user_slug", (q) => q.eq("userId", user._id))
       .collect();
     return rows.map(publicShape);
+  },
+});
+
+/**
+ * One skill in full, including its body.
+ *
+ * `list` deliberately withholds bodies — they are prompt material, and sending
+ * every one to render a list would be wasteful. Editing needs exactly one, so
+ * it is fetched on its own and only for the owner.
+ */
+export const detail = query({
+  args: { skillId: v.id("skills") },
+  returns: v.union(
+    v.object({
+      _id: v.id("skills"),
+      slug: v.string(),
+      name: v.string(),
+      description: v.string(),
+      body: v.string(),
+      version: v.number(),
+      enabled: v.boolean(),
+      autoActivate: v.boolean(),
+      preferredModel: v.optional(modelId),
+      hasPreviousVersion: v.boolean(),
+      buttonLabel: v.optional(v.string()),
+      collectionId: v.optional(v.id("collections")),
+    }),
+    v.null(),
+  ),
+  handler: async (ctx, { skillId }) => {
+    const user = await requireUser(ctx);
+    const skill = await ctx.db.get(skillId);
+    if (skill === null || skill.userId !== user._id) return null;
+    return {
+      _id: skill._id,
+      slug: skill.slug,
+      name: skill.name,
+      description: skill.description,
+      body: skill.body,
+      version: skill.version,
+      enabled: skill.enabled,
+      autoActivate: skill.autoActivate,
+      ...(skill.preferredModel === undefined ? {} : { preferredModel: skill.preferredModel }),
+      hasPreviousVersion: skill.previousBody !== undefined,
+      ...(skill.buttonLabel === undefined ? {} : { buttonLabel: skill.buttonLabel }),
+      ...(skill.collectionId === undefined ? {} : { collectionId: skill.collectionId }),
+    };
+  },
+});
+
+/** Knowledge the skill leans on; `null` unscopes it back to the whole library. */
+export const setCollection = mutation({
+  args: { skillId: v.id("skills"), collectionId: v.union(v.id("collections"), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { skillId, collectionId }) => {
+    const skill = await owned(ctx, skillId);
+    if (collectionId !== null) {
+      const collection = await ctx.db.get(collectionId);
+      if (collection === null || collection.userId !== skill.userId) {
+        throw new ConvexError({ code: "NOT_FOUND", message: "Collection not found." });
+      }
+    }
+    await ctx.db.patch(skillId, { collectionId: collectionId ?? undefined });
+    return null;
   },
 });
 

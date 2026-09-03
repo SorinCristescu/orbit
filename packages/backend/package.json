@@ -9,6 +9,7 @@
     "./models": "./convex/model/ids.ts",
     "./languages": "./convex/model/languages.ts",
     "./reasoning": "./convex/model/reasoning.ts",
+    "./skillTemplate": "./convex/model/skillTemplate.ts",
     "./defaults": "./convex/lib/hotkeys.ts"
   },
   "scripts": {

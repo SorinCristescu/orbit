@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { RotateCcw, Sparkles, Trash2, Upload } from "lucide-react";
+import { Plus, RotateCcw, Sparkles, Trash2, Upload } from "lucide-react";
 import type { Id } from "@orbit/backend/dataModel";
 import { Button } from "../components/ui/Button";
 import { EmptyState } from "../state/EmptyState";
 import { Spinner } from "../state/Spinner";
 import { MAX_BUTTONS, MAX_LABEL_LENGTH } from "./constants";
+import { SkillEditor } from "./SkillEditor";
 
 export interface SkillRow {
   readonly _id: Id<"skills">;
@@ -47,6 +48,8 @@ export function SkillsView({
   const input = useRef<HTMLInputElement>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<Id<"skills"> | null>(null);
+  const [creating, setCreating] = useState(false);
 
   const pinnedCount = (skills ?? []).filter((s) => s.buttonLabel !== undefined).length;
 
@@ -73,15 +76,14 @@ export function SkillsView({
             Markdown with frontmatter. Type <code className="text-fg">/slug</code> in the composer
             to activate one, or pin up to {MAX_BUTTONS} as buttons on the new-thread screen.
           </p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0"
-            disabled={busy}
-            onClick={() => input.current?.click()}
-          >
-            {busy ? <Spinner className="size-3.5" /> : <Upload />} Upload skill
-          </Button>
+          <div className="flex shrink-0 gap-2">
+            <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
+              <Plus /> New skill
+            </Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => input.current?.click()}>
+              {busy ? <Spinner className="size-3.5" /> : <Upload />} Upload
+            </Button>
+          </div>
         </div>
 
         <input
@@ -100,10 +102,10 @@ export function SkillsView({
           <div className="mt-6">
             <EmptyState
               title="No skills yet"
-              description="Upload a .md file with name, slug and description in its frontmatter."
+              description="Start from a template, or upload a .md file with name, slug and description in its frontmatter."
               action={
-                <Button variant="outline" size="sm" onClick={() => input.current?.click()}>
-                  <Upload /> Upload skill
+                <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
+                  <Plus /> New skill
                 </Button>
               }
             />
@@ -115,6 +117,7 @@ export function SkillsView({
                 key={skill._id}
                 skill={skill}
                 atCap={pinnedCount >= MAX_BUTTONS}
+                onOpen={() => setEditing(skill._id)}
                 onSetButton={(label) => onSetButton(skill._id, label)}
                 onToggleEnabled={(enabled) => onToggleEnabled(skill._id, enabled)}
                 onRevert={() => onRevert(skill._id)}
@@ -126,6 +129,15 @@ export function SkillsView({
 
         {uploadError !== null && <p className="text-danger mt-3 text-sm">{uploadError}</p>}
       </div>
+
+      <SkillEditor
+        skillId={editing}
+        creating={creating}
+        onClose={() => {
+          setEditing(null);
+          setCreating(false);
+        }}
+      />
     </div>
   );
 }
@@ -133,6 +145,7 @@ export function SkillsView({
 function SkillItem({
   skill,
   atCap,
+  onOpen,
   onSetButton,
   onToggleEnabled,
   onRevert,
@@ -140,6 +153,7 @@ function SkillItem({
 }: {
   skill: SkillRow;
   atCap: boolean;
+  onOpen: () => void;
   onSetButton: (label: string | null) => Promise<string | null>;
   onToggleEnabled: (enabled: boolean) => void;
   onRevert: () => void;
@@ -185,13 +199,17 @@ function SkillItem({
     <li className="px-4 py-3">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-fg text-sm font-medium">
+          <button
+            type="button"
+            onClick={onOpen}
+            className="text-fg hover:text-accent block text-left text-sm font-medium"
+          >
             {skill.name}{" "}
             <span className="text-fg-subtle font-normal">
               /{skill.slug} · v{skill.version}
               {skill.autoActivate ? " · auto" : ""}
             </span>
-          </p>
+          </button>
           <p className="text-fg-muted mt-0.5 text-sm">{skill.description}</p>
         </div>
         {skill.hasPreviousVersion && (
