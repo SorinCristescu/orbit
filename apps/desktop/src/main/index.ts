@@ -136,7 +136,11 @@ function onHotkey(action: HotkeyAction, { captureOnly }: { captureOnly: boolean 
       if (result.kind === "cancel" && result.reason === "tap" && action === "quickAsk") return quickAsk.toggle();
       if (result.kind !== "audio") return;
       const { bytes, mimeType, durationMs } = result;
-      send(window(), "dictation:result", { bytes, mimeType, durationMs, mode: action === "dictateAndSend" ? "send" : "insert" });
+      const mode = action === "dictateAndSend" ? "send" : "insert";
+      const win = window();
+      // Inserted text needs a visible composer; a sent message needs nothing.
+      if (mode === "insert") show(win);
+      send(win, "dictation:result", { bytes, mimeType, durationMs, mode });
     });
     return;
   }

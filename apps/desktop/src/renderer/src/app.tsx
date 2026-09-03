@@ -11,7 +11,6 @@ function Shell() {
 
   // Tell main the event listeners exist; queued hotkey results flush now.
   useEffect(() => {
-    void window.orbit.app.ready();
     const offNavigate = window.orbit.app.onNavigate(({ threadId: id }) => setThreadId(id as Id<"threads">));
     const offFullscreen = window.orbit.app.onFullscreen(({ fullscreen }) => {
       document.documentElement.toggleAttribute("data-fullscreen", fullscreen);
@@ -51,9 +50,23 @@ function Shell() {
 
       <Authenticated>
         <AppShell threadId={threadId} onNavigate={setThreadId} />
+        <Ready />
       </Authenticated>
     </>
   );
+}
+
+/**
+ * Rendered *after* AppShell inside <Authenticated>, so its effect runs once
+ * AppShell's hotkey/dictation/capture listeners exist. Main queues results
+ * until this fires; signalling any earlier drops the first hotkey after a
+ * cold start or the idle teardown.
+ */
+function Ready() {
+  useEffect(() => {
+    void window.orbit.app.ready();
+  }, []);
+  return null;
 }
 
 export function App() {
