@@ -32,9 +32,12 @@ mac:
     CFBundleURLTypes:
       - CFBundleURLName: Orbit
         CFBundleURLSchemes: [orbit]
-    # PRD §5 F4/F6: purpose strings, or macOS denies without asking.
-    NSMicrophoneUsageDescription: Orbit records audio only while you hold the push-to-talk key.
-    NSScreenCaptureUsageDescription: Orbit captures the screen only when you press a capture hotkey.
+    # PRD §5 F4/F6: purpose strings, or macOS denies without asking. These are
+    # shown verbatim in the permission dialog, so they have to describe what the
+    # app actually does — hold-to-talk stopped existing when both captures
+    # became toggles, and screen recording now also gates system-audio capture.
+    NSMicrophoneUsageDescription: Orbit records your microphone only while dictation is switched on, and stops when you switch it off.
+    NSScreenCaptureUsageDescription: Orbit captures the screen when you press a capture hotkey, and uses the same permission to transcribe audio your speakers are playing when you switch that on.
     LSUIElement: false
 publish:
   provider: github
