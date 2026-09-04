@@ -1,4 +1,4 @@
-import { desktopCapturer, session } from "electron";
+import { session } from "electron";
 import { ensureScreenPermission } from "./capture";
 
 /**
@@ -10,18 +10,19 @@ import { ensureScreenPermission } from "./capture";
  * Recording grant the capture feature already asks for.
  */
 export function installLoopbackHandler(): void {
-  session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
-    void desktopCapturer
-      .getSources({ types: ["screen"] })
-      .then(([screen]) => {
-        // A video source has to be named for the request to resolve, but
-        // pairing one with loopback audio hits a long-standing macOS capture
-        // bug. The renderer stops the video track the moment it arrives and
-        // keeps only the audio one.
-        callback(screen === undefined ? {} : { video: screen, audio: "loopback" });
-      })
-      .catch(() => callback({}));
-  });
+  session.defaultSession.setDisplayMediaRequestHandler(
+    (_request, callback) => {
+      // Audio and nothing else. Naming a video source alongside loopback audio
+      // is the documented macOS capture bug, and it surfaces as "Could not
+      // start video source" — the audio never gets a chance. The renderer still
+      // asks for video because getDisplayMedia requires it in the request; the
+      // handler simply declines to supply one.
+      callback({ audio: "loopback" });
+    },
+    // Orbit picks the source itself, so the OS picker would only be a dialog
+    // the user has to dismiss before a meeting.
+    { useSystemPicker: false },
+  );
 }
 
 /**

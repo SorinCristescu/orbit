@@ -56,6 +56,9 @@ function describe(error: unknown): string {
   const data = (error as { data?: { message?: string } } | null)?.data;
   if (typeof data?.message === "string" && data.message.length > 0) return data.message;
   const message = error instanceof Error ? error.message : "";
+  if (message.includes("video source")) {
+    return "macOS refused the capture. Restart the desktop app, then retry.";
+  }
   if (message.includes("worklet")) {
     return "The audio worklet could not load. Restart the desktop app.";
   }
@@ -173,12 +176,13 @@ export function useSystemAudio(onCommitted: (text: string) => void) {
           return false;
         }
 
+        // Video is requested because getDisplayMedia requires it, and refused
+        // by the main process, which supplies loopback audio alone. Pairing the
+        // two is the macOS bug that reports "Could not start video source".
         const captured = await navigator.mediaDevices.getDisplayMedia({
           video: true,
           audio: true,
         });
-        // Only the audio track is wanted; a live video track would keep the
-        // screen-capture indicator on and cost frames for nothing.
         captured.getVideoTracks().forEach((track) => track.stop());
         if (captured.getAudioTracks().length === 0) {
           captured.getTracks().forEach((t) => t.stop());
