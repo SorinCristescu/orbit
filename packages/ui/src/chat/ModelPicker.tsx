@@ -34,7 +34,7 @@ export function ModelPicker({
       <DropdownMenuTrigger
         aria-label={`Model: ${current?.label ?? ""}`}
         className={cn(
-          "text-fg-muted hover:text-fg hover:bg-hover inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium",
+          "text-fg-muted hover:text-accent hover:bg-accent-soft inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium",
           "transition-colors duration-(--duration-fast) ease-(--ease-orbit)",
         )}
       >

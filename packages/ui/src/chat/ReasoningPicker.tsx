@@ -47,7 +47,7 @@ export function ReasoningPicker({
       <DropdownMenuTrigger
         aria-label="Reasoning settings"
         className={cn(
-          "hover:bg-hover inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium",
+          "hover:text-accent hover:bg-accent-soft inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium",
           "transition-colors duration-(--duration-fast) ease-(--ease-orbit)",
           thinking === "adaptive" ? "text-accent" : "text-fg-muted hover:text-fg",
         )}

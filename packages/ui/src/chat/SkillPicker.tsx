@@ -51,7 +51,7 @@ export function SkillPicker({
       <DropdownMenuTrigger
         aria-label="Add a skill to this thread"
         className={cn(
-          "hover:bg-hover inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium",
+          "hover:text-accent hover:bg-accent-soft inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium",
           "transition-colors duration-(--duration-fast) ease-(--ease-orbit)",
           activeCount > 0 ? "text-accent" : "text-fg-muted hover:text-fg",
         )}

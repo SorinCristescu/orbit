@@ -12,7 +12,9 @@ const button = cva(
         primary: "bg-accent text-accent-fg hover:opacity-90",
         subtle: "text-fg hover:bg-hover active:bg-active",
         outline: "border-border-strong text-fg hover:bg-hover border",
-        ghost: "text-fg-muted hover:text-fg hover:bg-hover",
+        // Icon buttons are all ghost, and hover is where the accent belongs:
+        // it marks the thing under the cursor without adding a resting colour.
+        ghost: "text-fg-muted hover:text-accent hover:bg-accent-soft",
         danger: "text-danger hover:bg-danger-soft",
       },
       size: {
