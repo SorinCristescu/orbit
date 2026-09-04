@@ -8,9 +8,9 @@
 const IS_MAC = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
 
 export const ACTION_LABELS: Record<string, string> = {
-  quickAsk: "Quick Ask (tap) / push-to-talk (hold)",
-  pushToTalk: "Push-to-talk (shares Quick Ask's key)",
-  dictateAndSend: "Dictate and send",
+  quickAsk: "Quick Ask",
+  dictate: "Dictate what you say",
+  systemAudio: "Transcribe what the other side says",
   captureRegion: "Capture region",
   captureScreen: "Capture full screen",
   captureWindow: "Capture window",

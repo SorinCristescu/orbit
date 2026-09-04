@@ -6,6 +6,7 @@ import type { Id } from "@orbit/backend/dataModel";
 import type { ModelId } from "@orbit/backend/models";
 import { defaultReasoningFor } from "@orbit/backend/reasoning";
 import type { AnswerLanguage } from "@orbit/backend/languages";
+import { reconcileHotkeys } from "@orbit/backend/defaults";
 import type { RetrievalMode } from "./chat/RetrievalPicker";
 import type { ToolId } from "./chat/ToolsPicker";
 import { cn } from "./lib/cn";
@@ -808,6 +809,7 @@ export function AppShell({
               </div>
             ) : (
               <ThreadEmptyState
+                keymap={reconcileHotkeys(user?.preferences.hotkeys)}
                 name={user?.name}
                 onPick={(text) => setPendingText(text)}
                 skillButtons={skillButtons}

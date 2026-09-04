@@ -1,8 +1,9 @@
 "use client";
 
-import { Camera, Command, Keyboard, Mic, Sparkles } from "lucide-react";
+import { Camera, Command, Headphones, Keyboard, Mic, Monitor, Sparkles, Volume2 } from "lucide-react";
 import { MOD_LABEL } from "../hooks/useHotkey";
 import { usePlatform } from "../platform/context";
+import { display } from "../lib/accelerator";
 
 const CARD_CLASS =
   "border-border bg-raised hover:border-border-strong hover:bg-hover flex items-center gap-2 rounded-xl border px-3.5 py-3 text-left text-sm transition-colors duration-(--duration-base) ease-(--ease-orbit)";
@@ -31,14 +32,21 @@ export function ThreadEmptyState({
   onPick,
   skillButtons = [],
   onPickSkill,
+  keymap,
 }: {
   name: string | undefined;
   onPick: (text: string) => void;
   skillButtons?: readonly SkillButton[];
   onPickSkill?: (id: string) => void;
+  /** The user's live keymap; the legend must show what is actually bound. */
+  keymap?: Readonly<Record<string, string>>;
 }) {
   const platform = usePlatform();
   const showSkills = skillButtons.length > 0 && onPickSkill !== undefined;
+  const key = (action: string): string => {
+    const bound = keymap?.[action];
+    return bound === undefined || bound === "" ? "—" : display(bound);
+  };
 
   return (
     <div className="mx-auto flex w-full max-w-(--container-content) flex-1 flex-col justify-center px-4 py-10 sm:px-6">
@@ -74,15 +82,33 @@ export function ThreadEmptyState({
             ))}
       </div>
 
-      <dl className="text-fg-subtle mt-8 flex flex-wrap gap-x-5 gap-y-2 text-xs">
-        <Legend icon={<Keyboard />} keys={`${MOD_LABEL}↵`} label="send" />
-        <Legend icon={<Command />} keys={`${MOD_LABEL}K`} label="palette" />
-        <Legend icon={<Keyboard />} keys={`${MOD_LABEL}N`} label="new thread" />
-        {platform.capture !== null && (
-          <Legend icon={<Camera />} keys={`${MOD_LABEL}⇧2`} label="capture region" />
+      <div className="mt-8 space-y-3">
+        <dl className="text-fg-subtle flex flex-wrap gap-x-5 gap-y-2 text-xs">
+          <Legend icon={<Keyboard />} keys={`${MOD_LABEL}↵`} label="send" />
+          <Legend icon={<Keyboard />} keys="Esc" label="stop" />
+          <Legend icon={<Command />} keys={`${MOD_LABEL}K`} label="palette" />
+          <Legend icon={<Keyboard />} keys={`${MOD_LABEL}N`} label="new thread" />
+        </dl>
+
+        {/* Read from the live keymap rather than written out here: these are
+            rebindable in Settings, and a legend that lies about which key does
+            what is worse than no legend. */}
+        {platform.kind === "desktop" && (
+          <>
+            <p className="text-fg-subtle/70 text-[11px] tracking-wide uppercase">From anywhere</p>
+            <dl className="text-fg-subtle flex flex-wrap gap-x-5 gap-y-2 text-xs">
+              <Legend icon={<Sparkles />} keys={key("quickAsk")} label="quick ask" />
+              <Legend icon={<Mic />} keys={key("dictate")} label="dictate" />
+              <Legend icon={<Headphones />} keys={key("systemAudio")} label="system audio" />
+              <Legend icon={<Camera />} keys={key("captureRegion")} label="capture region" />
+              <Legend icon={<Camera />} keys={key("captureScreen")} label="capture screen" />
+              <Legend icon={<Camera />} keys={key("captureWindow")} label="capture window" />
+              <Legend icon={<Monitor />} keys={key("toggleWindow")} label="show / hide" />
+              <Legend icon={<Volume2 />} keys={key("readAloud")} label="read aloud" />
+            </dl>
+          </>
         )}
-        <Legend icon={<Mic />} keys="⌥⇧Space" label="dictate" />
-      </dl>
+      </div>
     </div>
   );
 }
