@@ -27,6 +27,15 @@ const DRAFT_DEBOUNCE_MS = 500;
 /** PRD §5 F6: hotkey dictation lands at the caret, so the shell needs a handle. */
 export interface ComposerHandle {
   readonly insertAtCaret: (text: string) => void;
+  /**
+   * Append at the end, for a transcript that arrives in pieces.
+   *
+   * `insertAtCaret` is built for a single insert after dictation: it reads the
+   * caret, then focuses. Called once per phrase it fights itself — the caret
+   * read goes stale between segments so they overwrite each other, and every
+   * phrase yanks focus back to the box.
+   */
+  readonly appendText: (text: string) => void;
   /** Driven by the global hotkey, which has no view of the composer's state. */
   readonly toggleDictation: () => void;
 }
@@ -183,6 +192,13 @@ export function Composer({
     });
   }, [value.length]);
 
+  const appendText = useCallback((text: string) => {
+    setValue((v) => {
+      const glue = v.length > 0 && !/\s$/.test(v) ? " " : "";
+      return `${v}${glue}${text}`;
+    });
+  }, []);
+
   const toggleDictation = useCallback(async () => {
     if (recorder.isRecording) {
       const audio = await recorder.stop();
@@ -207,8 +223,8 @@ export function Composer({
 
   useImperativeHandle(
     ref,
-    () => ({ insertAtCaret, toggleDictation: () => void toggleDictation() }),
-    [insertAtCaret, toggleDictation],
+    () => ({ insertAtCaret, appendText, toggleDictation: () => void toggleDictation() }),
+    [insertAtCaret, appendText, toggleDictation],
   );
 
 

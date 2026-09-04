@@ -13,6 +13,17 @@ const MODEL = "scribe_v2_realtime";
 const AUDIO_FORMAT = "pcm_16000";
 /** A single-use token dies at 15 minutes; reconnect early rather than mid-sentence. */
 const RECONNECT_AFTER_MS = 12 * 60 * 1000;
+/**
+ * How much audio to gather before sending.
+ *
+ * A worklet's `process` runs once per 128-sample render quantum — eight
+ * milliseconds. Shipped as-is that is ~125 websocket frames a second, each
+ * holding a fragment far too short to contain a phoneme, and the model does
+ * what any model does with meaningless input: it invents. Wrong-language
+ * gibberish was the symptom. A quarter second is long enough to recognise and
+ * short enough to stay live.
+ */
+const CHUNK_SAMPLES = SAMPLE_RATE / 4;
 
 export interface SystemAudioState {
   readonly status: "idle" | "starting" | "listening" | "error";
@@ -191,13 +202,31 @@ export function useSystemAudio(onCommitted: (text: string) => void) {
 
         await connect();
 
+        let pending: Float32Array[] = [];
+        let pendingLength = 0;
+
         tap.port.onmessage = (event) => {
           const ws = socket.current;
           if (ws === null || ws.readyState !== WebSocket.OPEN) return;
+
+          const frame = event.data as Float32Array;
+          pending.push(frame);
+          pendingLength += frame.length;
+          if (pendingLength < CHUNK_SAMPLES) return;
+
+          const batch = new Float32Array(pendingLength);
+          let offset = 0;
+          for (const part of pending) {
+            batch.set(part, offset);
+            offset += part.length;
+          }
+          pending = [];
+          pendingLength = 0;
+
           ws.send(
             JSON.stringify({
               message_type: "input_audio_chunk",
-              audio_base_64: encodeChunk(event.data as Float32Array),
+              audio_base_64: encodeChunk(batch),
               sample_rate: SAMPLE_RATE,
             }),
           );

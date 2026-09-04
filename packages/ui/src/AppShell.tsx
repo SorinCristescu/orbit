@@ -114,7 +114,7 @@ export function AppShell({
    * other — they are exclusive by construction, not by discipline.
    */
   const captureSync = useCapture(deviceId, user?.capture);
-  const systemAudio = useSystemAudio((text) => composerRef.current?.insertAtCaret(text));
+  const systemAudio = useSystemAudio((text) => composerRef.current?.appendText(text));
   // Mirrored from the composer, which owns the recorder. Needed here because
   // starting system audio must *stop* the microphone, and a toggle would start
   // it instead when it happened to be idle.
