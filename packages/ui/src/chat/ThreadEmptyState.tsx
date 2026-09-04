@@ -1,6 +1,17 @@
 "use client";
 
-import { Camera, Command, Headphones, Keyboard, Mic, Monitor, Sparkles, Volume2 } from "lucide-react";
+import {
+  Brain,
+  Camera,
+  Command,
+  Headphones,
+  Keyboard,
+  Mic,
+  Monitor,
+  PanelLeft,
+  Sparkles,
+  Volume2,
+} from "lucide-react";
 import { MOD_LABEL } from "../hooks/useHotkey";
 import { usePlatform } from "../platform/context";
 import { display } from "../lib/accelerator";
@@ -83,17 +94,23 @@ export function ThreadEmptyState({
       </div>
 
       <div className="mt-8 space-y-3">
+        <p className="text-fg-subtle/70 text-[11px] tracking-wide uppercase">In this window</p>
         <dl className="text-fg-subtle flex flex-wrap gap-x-5 gap-y-2 text-xs">
           <Legend icon={<Keyboard />} keys={`${MOD_LABEL}↵`} label="send" />
           <Legend icon={<Keyboard />} keys="Esc" label="stop" />
           <Legend icon={<Command />} keys={`${MOD_LABEL}K`} label="palette" />
           <Legend icon={<Keyboard />} keys={`${MOD_LABEL}N`} label="new thread" />
+          <Legend icon={<PanelLeft />} keys={`${MOD_LABEL}\\`} label="sidebar" />
+          <Legend icon={<Keyboard />} keys={`${MOD_LABEL}1–3`} label="model" />
+          <Legend icon={<Brain />} keys="⌥↵" label="remember" />
+          <Legend icon={<Volume2 />} keys={`${MOD_LABEL}⇧P`} label="read aloud" />
+          <Legend icon={<Sparkles />} keys={`${MOD_LABEL}⇧U`} label="upload skill" />
         </dl>
 
         {/* Read from the live keymap rather than written out here: these are
             rebindable in Settings, and a legend that lies about which key does
             what is worse than no legend. */}
-        {platform.kind === "desktop" && (
+        {platform.kind === "desktop" ? (
           <>
             <p className="text-fg-subtle/70 text-[11px] tracking-wide uppercase">From anywhere</p>
             <dl className="text-fg-subtle flex flex-wrap gap-x-5 gap-y-2 text-xs">
@@ -107,6 +124,14 @@ export function ThreadEmptyState({
               <Legend icon={<Volume2 />} keys={key("readAloud")} label="read aloud" />
             </dl>
           </>
+        ) : (
+          /* Said plainly rather than by omission: the browser cannot register
+             a shortcut that works while another app has focus, and screen
+             capture and system audio need the desktop shell too. */
+          <p className="text-fg-subtle/70 text-xs">
+            Global hotkeys, screen capture and system audio need the desktop app. Dictation and
+            read-aloud work here, from the buttons in the composer.
+          </p>
         )}
       </div>
     </div>

@@ -139,7 +139,7 @@ export function AppShell({
     // Stop the microphone if it is running — and only then. Calling the toggle
     // unconditionally *started* it whenever it was idle.
     if (micRecording) composerRef.current?.toggleDictation();
-    void systemAudio.start(platform.systemAudio.ensurePermission).then((ok) => {
+    void systemAudio.start(platform.systemAudio).then((ok) => {
       if (ok) captureSync.set("system");
     });
   }, [captureSync, platform, systemAudio, stopSystemAudio, micRecording]);

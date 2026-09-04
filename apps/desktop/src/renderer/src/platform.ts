@@ -16,6 +16,7 @@ export const DESKTOP_PLATFORM: PlatformCapabilities = {
   },
   onGlobalHotkey: (cb) => window.orbit.hotkeys.onAction(({ action }) => cb(action)),
   systemAudio: {
+    workletUrl: "/pcm-tap.js",
     ensurePermission: () => window.orbit.systemAudio.ensurePermission(),
   },
   openExternal: (url) => void window.orbit.shell.openExternal(url),

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAction } from "convex/react";
 import { api } from "@orbit/backend/api";
 import { encodeChunk } from "../audio/pcm16";
-import { workletUrl } from "../audio/pcmWorklet";
 
 /** Scribe realtime wants pcm_16000; an AudioContext at this rate resamples for free. */
 const SAMPLE_RATE = 16_000;
@@ -40,6 +39,9 @@ export interface SystemAudioState {
  */
 function describe(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
+  if (message.includes("worklet")) {
+    return "The audio worklet could not load. Restart the desktop app.";
+  }
   if (message.includes("No handler registered")) {
     return "Restart the desktop app — it is running an older build than this window.";
   }
@@ -105,10 +107,10 @@ export function useSystemAudio(onCommitted: (text: string) => void) {
   }, [mintToken]);
 
   const start = useCallback(
-    async (ensurePermission: () => Promise<boolean>) => {
+    async (api: { workletUrl: string; ensurePermission: () => Promise<boolean> }) => {
       setState({ status: "starting", error: null, partial: "" });
       try {
-        if (!(await ensurePermission())) {
+        if (!(await api.ensurePermission())) {
           setState({
             status: "error",
             error: "Orbit needs Screen Recording permission, then a restart.",
@@ -137,9 +139,7 @@ export function useSystemAudio(onCommitted: (text: string) => void) {
 
         const ctx = new AudioContext({ sampleRate: SAMPLE_RATE });
         context.current = ctx;
-        const url = workletUrl();
-        await ctx.audioWorklet.addModule(url);
-        URL.revokeObjectURL(url);
+        await ctx.audioWorklet.addModule(api.workletUrl);
 
         const tap = new AudioWorkletNode(ctx, "pcm-tap");
         ctx.createMediaStreamSource(captured).connect(tap);
