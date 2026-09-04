@@ -10,7 +10,8 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "eslint .",
-    "dist": "electron-vite build && electron-builder --mac"
+    "dist": "electron-vite build && electron-builder --mac",
+    "dist:local": "electron-vite build && electron-builder --mac -c.mac.notarize=false -c.mac.identity=null"
   },
   "dependencies": {
     "@orbit/backend": "workspace:*",
