@@ -1,4 +1,4 @@
-import { session } from "electron";
+import { app, desktopCapturer, session } from "electron";
 import { ensureScreenPermission } from "./capture";
 
 /**
@@ -9,18 +9,40 @@ import { ensureScreenPermission } from "./capture";
  * kernel extension since 13.2, so it needs no native module — only the Screen
  * Recording grant the capture feature already asks for.
  */
+/**
+ * Chromium hides loopback capture behind feature flags, and they must be set
+ * before the app is ready — after that the switch is simply ignored.
+ *
+ * This is what was missing, and its absence is deceptive: without the flags the
+ * handler still runs, the permission still passes, and the capture fails deep
+ * inside the media stack as "Could not start video source". Nothing points at a
+ * flag.
+ *
+ * `MacLoopbackAudioForScreenShare` turns loopback on;
+ * `MacSckSystemAudioLoopbackOverride` routes it through ScreenCaptureKit, which
+ * is what makes it work without a kernel extension on macOS 13+.
+ */
+export function enableLoopbackFeatures(): void {
+  app.commandLine.appendSwitch(
+    "enable-features",
+    ["MacLoopbackAudioForScreenShare", "MacSckSystemAudioLoopbackOverride"].join(","),
+  );
+}
+
 export function installLoopbackHandler(): void {
   session.defaultSession.setDisplayMediaRequestHandler(
     (_request, callback) => {
-      // Audio and nothing else. Naming a video source alongside loopback audio
-      // is the documented macOS capture bug, and it surfaces as "Could not
-      // start video source" — the audio never gets a chance. The renderer still
-      // asks for video because getDisplayMedia requires it in the request; the
-      // handler simply declines to supply one.
-      callback({ audio: "loopback" });
+      // A video source *is* named, contrary to what the "audio only" advice
+      // suggests: the working combination is a real source plus loopback audio,
+      // with the feature flags above enabling it. The renderer stops the video
+      // track on arrival, so nothing is ever captured from the screen.
+      void desktopCapturer
+        .getSources({ types: ["screen"] })
+        .then(([screen]) => {
+          callback(screen === undefined ? {} : { video: screen, audio: "loopback" });
+        })
+        .catch(() => callback({}));
     },
-    // Orbit picks the source itself, so the OS picker would only be a dialog
-    // the user has to dismiss before a meeting.
     { useSystemPicker: false },
   );
 }

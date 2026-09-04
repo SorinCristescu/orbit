@@ -5,7 +5,7 @@ import { join } from "node:path";
 import * as auth from "./auth";
 import * as capture from "./capture";
 import * as quickAsk from "./quickask";
-import { ensurePermission, installLoopbackHandler } from "./systemAudio";
+import { enableLoopbackFeatures, ensurePermission, installLoopbackHandler } from "./systemAudio";
 import { currentConflicts, releaseHotkeys, type HotkeyAction } from "./hotkeys";
 import { handle, markReady, send } from "./ipc";
 import { startSync } from "./sync";
@@ -176,6 +176,9 @@ function registerIpc(id: string): void {
 }
 
 startTelemetry();
+
+// Before ready, or Chromium has already parsed its switches.
+enableLoopbackFeatures();
 
 void app.whenReady().then(async () => {
   installSecurityPolicy();
