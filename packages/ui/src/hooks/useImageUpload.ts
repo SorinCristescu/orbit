@@ -40,10 +40,17 @@ export function useUploadBlob() {
       const uploadUrl = await generateUploadUrl({});
       const res = await fetch(uploadUrl, {
         method: "POST",
-        headers: { "Content-Type": blob.type },
+        // An empty `blob.type` becomes a blank Content-Type, which Convex
+        // rejects with a 400 — and a MediaRecorder does not always report one.
+        ...(blob.type === "" ? {} : { headers: { "Content-Type": blob.type } }),
         body: blob,
       });
-      if (!res.ok) throw new Error(`Upload failed (${res.status}).`);
+      if (!res.ok) {
+        // The type and size are the diagnosis; the status alone never was.
+        throw new Error(
+          `Upload failed (${res.status}): ${blob.size} bytes, type "${blob.type || "none"}".`,
+        );
+      }
       const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
       return storageId;
     },

@@ -27,6 +27,8 @@ export function useRecorder() {
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const startedAt = useRef(0);
+  /** The stream actually opened, which the recorder no longer holds. */
+  const openedStream = useRef<MediaStream | null>(null);
 
   /**
    * Stopping a track that has already ended is not harmless on macOS loopback:
@@ -37,10 +39,13 @@ export function useRecorder() {
    * to call twice regardless.
    */
   const release = () => {
-    recorder.current?.stream.getTracks().forEach((t) => {
-      if (t.readyState === "live") t.stop();
-    });
+    for (const stream of [recorder.current?.stream, openedStream.current]) {
+      stream?.getTracks().forEach((t) => {
+        if (t.readyState === "live") t.stop();
+      });
+    }
     recorder.current = null;
+    openedStream.current = null;
   };
 
   const start = useCallback(async (source: CaptureSource = "mic", loopback?: () => Promise<MediaStream>) => {
@@ -57,7 +62,19 @@ export function useRecorder() {
         setError("That capture produced no audio.");
         return false;
       }
-      const rec = new MediaRecorder(stream, MediaRecorder.isTypeSupported(MIME) ? { mimeType: MIME } : {});
+      // A loopback stream still carries its (already stopped) video track, and
+      // handing that to a MediaRecorder asked for `audio/webm` is what left the
+      // recording with no MIME type at all — which then uploaded as a blank
+      // Content-Type and came back 400. Record audio, so hand over audio.
+      const audioOnly = new MediaStream(stream.getAudioTracks());
+      const rec = new MediaRecorder(
+        audioOnly,
+        MediaRecorder.isTypeSupported(MIME) ? { mimeType: MIME } : {},
+      );
+      // The recorder now owns a different stream object, so keep the original
+      // for release(): stopping `audioOnly`'s tracks would leave the capture
+      // session running.
+      openedStream.current = stream;
       chunks.current = [];
       rec.ondataavailable = (e) => {
         if (e.data.size > 0) chunks.current.push(e.data);
@@ -92,6 +109,8 @@ export function useRecorder() {
     });
     release();
     setIsRecording(false);
+    // `rec.mimeType` can be empty; an untyped blob uploads with a blank
+    // Content-Type and is rejected.
     const blob = new Blob(chunks.current, { type: rec.mimeType || MIME });
     chunks.current = [];
     if (blob.size === 0) return null;
