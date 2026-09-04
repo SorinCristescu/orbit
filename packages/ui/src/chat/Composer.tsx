@@ -168,6 +168,12 @@ export function Composer({
   const [source, setSource] = useState<CaptureSource>("mic");
   const micActive = recorder.isRecording && source === "mic";
   const systemActive = recorder.isRecording && source === "system";
+  // Transcription happens *after* recording stops, so `isRecording` is already
+  // false by then. `source` still holds what was captured, and that is what
+  // decides which button waits — otherwise the spinner appears on the
+  // microphone for audio the headphones collected.
+  const micBusy = transcribing && source === "mic";
+  const systemBusy = transcribing && source === "system";
 
   const insertAtCaret = useCallback((text: string) => {
     const el = textareaRef.current;
@@ -385,7 +391,8 @@ export function Composer({
 
             <Tooltip
               content={
-                recorder.error ?? (micActive ? "Stop dictating" : transcribing ? "Transcribing…" : "Dictate what you say")
+                recorder.error ??
+                (micActive ? "Stop dictating" : micBusy ? "Transcribing…" : "Dictate what you say")
               }
               shortcut="⌥⇧Space"
             >
@@ -398,7 +405,7 @@ export function Composer({
                 className={cn(micActive && "bg-danger animate-pulse text-white")}
                 onClick={() => void toggleCapture("mic")}
               >
-                {transcribing ? <Spinner className="size-4" /> : <Mic />}
+                {micBusy ? <Spinner className="size-4" /> : <Mic />}
               </Button>
             </Tooltip>
 
@@ -407,7 +414,11 @@ export function Composer({
             {onLoopbackStream !== undefined && (
               <Tooltip
                 content={
-                  systemActive ? "Stop listening to system audio" : "Transcribe what the other side says"
+                  systemActive
+                    ? "Stop listening to system audio"
+                    : systemBusy
+                      ? "Transcribing…"
+                      : "Transcribe what the other side says"
                 }
                 shortcut="⌥⇧A"
               >
@@ -420,7 +431,7 @@ export function Composer({
                   className={cn(systemActive && "bg-danger animate-pulse text-white")}
                   onClick={() => void toggleCapture("system")}
                 >
-                  {transcribing && systemActive ? <Spinner className="size-4" /> : <Headphones />}
+                  {systemBusy ? <Spinner className="size-4" /> : <Headphones />}
                 </Button>
               </Tooltip>
             )}
