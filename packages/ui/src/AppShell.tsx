@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Id } from "@orbit/backend/dataModel";
 import type { ModelId } from "@orbit/backend/models";
 import { defaultReasoningFor } from "@orbit/backend/reasoning";
+import { useMutation } from "convex/react";
+import { api } from "@orbit/backend/api";
 import type { AnswerLanguage } from "@orbit/backend/languages";
 import { reconcileHotkeys } from "@orbit/backend/defaults";
 import type { RetrievalMode } from "./chat/RetrievalPicker";
@@ -65,7 +67,6 @@ export function AppShell({
   // is the only shape that works identically in both shells.
   const [view, setView] = useState<"chat" | "skills" | "knowledge">("chat");
   const [searchTerm, setSearchTerm] = useState("");
-  const [pendingText, setPendingText] = useState<string | null>(null);
   // Skills chosen before a thread exists. A thread row is only worth creating
   // once there is a message to put in it, so intent is held here until send.
   const [pendingSkillIds, setPendingSkillIds] = useState<readonly Id<"skills">[]>([]);
@@ -82,6 +83,15 @@ export function AppShell({
   const composerRef = useRef<ComposerHandle>(null);
 
   const user = useCurrentUser();
+  /**
+   * The composer before a thread exists, kept on the user document so it
+   * reaches every device. Per-thread drafts live on the thread; this is the one
+   * that has nowhere else to go, and creating a thread to hold it would put an
+   * empty row in the sidebar the moment anyone starts dictating.
+   */
+  const setPendingDraft = useMutation(api.users.setPendingDraft);
+  const pendingText = user?.pendingDraft ?? null;
+
   const updatePreferences = useUpdatePreferences();
   const threadList = useThreadList();
   const pinned = usePinnedThreads();
@@ -184,7 +194,7 @@ export function AppShell({
   const newThread = useCallback(() => {
     onNavigate(null);
     setView("chat");
-    setPendingText(null);
+    void setPendingDraft({ draft: "" });
     setPendingSkillIds([]);
     setMobileNavOpen(false);
   }, [onNavigate]);
@@ -222,6 +232,9 @@ export function AppShell({
         setPendingLanguage(null);
         setPendingRetrieval(null);
         setPendingTools(null);
+        // The draft has a thread of its own now; leaving it here would make it
+        // reappear on the next empty screen, on every device.
+        void setPendingDraft({ draft: "" });
         onNavigate(target);
       }
       await stream.send({
@@ -232,7 +245,7 @@ export function AppShell({
         ...(voice === undefined ? {} : { voice }),
       });
     },
-    [threadId, threadActions, onNavigate, stream, pendingSkillIds, skills, pendingModel, pendingThinking, pendingEffort, pendingLanguage, pendingRetrieval, pendingTools],
+    [threadId, threadActions, onNavigate, stream, pendingSkillIds, skills, pendingModel, pendingThinking, pendingEffort, pendingLanguage, pendingRetrieval, pendingTools, setPendingDraft],
   );
 
 
@@ -789,7 +802,7 @@ export function AppShell({
               <ThreadEmptyState
                 keymap={reconcileHotkeys(user?.preferences.hotkeys)}
                 name={user?.name}
-                onPick={(text) => setPendingText(text)}
+                onPick={(text) => void setPendingDraft({ draft: text })}
                 skillButtons={skillButtons}
                 onPickSkill={(id) => runSkill(id as Id<"skills">)}
               />
@@ -832,7 +845,7 @@ export function AppShell({
             draft={thread?.draft ?? pendingText ?? ""}
             onDraftChange={(draft) => {
               if (threadId !== null) void threadActions.setDraft({ threadId, draft });
-              else setPendingText(draft.length === 0 ? null : draft);
+              else void setPendingDraft({ draft });
             }}
             model={model}
             onModelChange={(next) => setModel(next)}

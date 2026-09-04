@@ -28,6 +28,11 @@ export default defineSchema({
     // than local because the indicator must appear on every device — and this
     // rides on the user document, which every client already subscribes to.
     capture: v.optional(captureState),
+    // The composer's contents before a thread exists. Per-thread drafts live on
+    // the thread; this is the one that has nowhere else to go, and without it a
+    // dictation started on the desktop is invisible everywhere else until the
+    // first message creates a thread.
+    pendingDraft: v.optional(v.string()),
     preferences: v.object({
       defaultModel: modelId,
       sttLanguage: v.union(v.literal("auto"), v.literal("ro"), v.literal("en")),

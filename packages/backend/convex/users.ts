@@ -28,6 +28,7 @@ const userShape = v.object({
   imageUrl: v.optional(v.string()),
   preferences: preferencesValidator,
   capture: v.optional(captureState),
+  pendingDraft: v.optional(v.string()),
 });
 
 export const current = query({
@@ -170,6 +171,25 @@ export const setCapture = mutation({
         startedAt: unchanged ? existing.startedAt : now,
         beatAt: now,
       },
+    });
+    return null;
+  },
+});
+
+/**
+ * The new-thread composer, shared across devices.
+ *
+ * `threads.setDraft` covers every draft that belongs to a thread. This is the
+ * one that does not exist yet — and creating a thread just to hold it would put
+ * an empty row in the sidebar the moment anyone starts talking.
+ */
+export const setPendingDraft = mutation({
+  args: { draft: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { draft }) => {
+    const user = await requireUser(ctx);
+    await ctx.db.patch(user._id, {
+      pendingDraft: draft.length === 0 ? undefined : draft.slice(0, 20_000),
     });
     return null;
   },
