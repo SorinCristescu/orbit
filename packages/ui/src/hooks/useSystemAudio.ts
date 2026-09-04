@@ -9,6 +9,8 @@ import { encodeChunk } from "../audio/pcm16";
 const SAMPLE_RATE = 16_000;
 const WS_URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
 const MODEL = "scribe_v2_realtime";
+/** Must match the AudioContext rate; the field names below are the wire contract. */
+const AUDIO_FORMAT = "pcm_16000";
 /** A single-use token dies at 15 minutes; reconnect early rather than mid-sentence. */
 const RECONNECT_AFTER_MS = 12 * 60 * 1000;
 
@@ -38,6 +40,10 @@ export interface SystemAudioState {
  * calls an IPC channel the running main process has never heard of.
  */
 function describe(error: unknown): string {
+  // Convex surfaces a thrown ConvexError's payload on `data`, and that carries
+  // the sentence written for the user; `message` is the stringified envelope.
+  const data = (error as { data?: { message?: string } } | null)?.data;
+  if (typeof data?.message === "string" && data.message.length > 0) return data.message;
   const message = error instanceof Error ? error.message : "";
   if (message.includes("worklet")) {
     return "The audio worklet could not load. Restart the desktop app.";
@@ -85,14 +91,23 @@ export function useSystemAudio(onCommitted: (text: string) => void) {
   const connect = useCallback(async () => {
     const { token } = await mintToken({});
     const ws = new WebSocket(
-      `${WS_URL}?model_id=${MODEL}&token=${encodeURIComponent(token)}`,
+      `${WS_URL}?model_id=${MODEL}&audio_format=${AUDIO_FORMAT}&token=${encodeURIComponent(token)}`,
     );
     ws.onmessage = (event) => {
       try {
-        const message = JSON.parse(String(event.data)) as { type?: string; text?: string };
-        if (message.type === "partial_transcript") {
+        // `message_type`, not `type` — and `audio_base_64` on the way out. Both
+        // were wrong at first, and the failure was invisible: chunks were
+        // ignored and every reply read as an unknown message.
+        const message = JSON.parse(String(event.data)) as {
+          message_type?: string;
+          text?: string;
+        };
+        if (message.message_type === "partial_transcript") {
           setState((s) => ({ ...s, partial: message.text ?? "" }));
-        } else if (message.type === "committed_transcript") {
+        } else if (
+          message.message_type === "committed_transcript" ||
+          message.message_type === "committed_transcript_with_timestamps"
+        ) {
           const text = (message.text ?? "").trim();
           setState((s) => ({ ...s, partial: "" }));
           if (text.length > 0) committed.current(text);
@@ -100,6 +115,26 @@ export function useSystemAudio(onCommitted: (text: string) => void) {
       } catch {
         // A frame we cannot parse is not worth ending a meeting over.
       }
+    };
+    // Without these the socket could be rejected on the handshake and the whole
+    // feature would sit there looking like it was listening.
+    ws.onerror = () => {
+      if (socket.current === ws) {
+        setState((s) => ({ ...s, status: "error", error: "Lost the transcription connection." }));
+      }
+    };
+    ws.onclose = (event) => {
+      // A close we asked for sets socket.current elsewhere first; anything else
+      // ended the session and has to say so.
+      if (socket.current !== ws) return;
+      setState((s) => ({
+        ...s,
+        status: "error",
+        error:
+          event.code === 1008 || event.code === 1011
+            ? `ElevenLabs closed the stream (${event.code}). ${event.reason}`.trim()
+            : "The transcription connection closed.",
+      }));
     };
     socket.current = ws;
     reconnectAt.current = Date.now() + RECONNECT_AFTER_MS;
@@ -153,8 +188,9 @@ export function useSystemAudio(onCommitted: (text: string) => void) {
           if (ws === null || ws.readyState !== WebSocket.OPEN) return;
           ws.send(
             JSON.stringify({
-              type: "input_audio_chunk",
-              audio: encodeChunk(event.data as Float32Array),
+              message_type: "input_audio_chunk",
+              audio_base_64: encodeChunk(event.data as Float32Array),
+              sample_rate: SAMPLE_RATE,
             }),
           );
           // Re-mint before the single-use token expires. Committed text is

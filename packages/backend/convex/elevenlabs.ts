@@ -182,9 +182,15 @@ export const mintScribeToken = action({
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
+      // The status is the diagnosis: 401 is a key without the realtime scope,
+      // 429 is a rate limit, and a generic "retry" message hides both.
+      const detail = await response.text().catch(() => "");
       throw new ConvexError({
         code: "TOKEN_MINT_FAILED",
-        message: "Could not start live dictation. Retry.",
+        message:
+          response.status === 401
+            ? "The ElevenLabs API key cannot mint a realtime token. Check its permissions."
+            : `Could not start live dictation (${response.status}). ${detail.slice(0, 160)}`.trim(),
       });
     }
     const parsed = z.object({ token: z.string() }).parse(await response.json());
