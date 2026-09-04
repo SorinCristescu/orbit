@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Camera, Headphones, Mic, Paperclip, SpellCheck, Square, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowUp, Camera, Headphones, Mic, Paperclip, Square, Volume2, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { ModelId } from "@orbit/backend/models";
 import type { AnswerLanguage } from "@orbit/backend/languages";
@@ -73,7 +73,6 @@ export function Composer({
   onMicChange,
   remoteCapture,
   livePartial,
-  onRestoreDiacritics,
   pickableSkills,
   pinnedActiveSkills,
   onToggleSkill,
@@ -127,8 +126,6 @@ export function Composer({
   remoteCapture?: string | null;
   /** The unstable tail of a live transcript, shown but never put in the draft. */
   livePartial?: string;
-  /** Resolves to the corrected text, or null when nothing could be done. */
-  onRestoreDiacritics?: (text: string) => Promise<string | null>;
   /** Everything not pinned as a button — those are already on the empty state. */
   pickableSkills: readonly PickableSkill[];
   /** Pinned skills currently active, listed so the picker reflects the thread. */
@@ -137,7 +134,6 @@ export function Composer({
 }) {
   const [value, setValue] = useState(draft);
   const [transcribing, setTranscribing] = useState(false);
-  const [restoring, setRestoring] = useState(false);
 
   // Sync in both directions without echo: a remote draft that differs from
   // what we last saw replaces the box; local edits are pushed after a pause
@@ -319,28 +315,6 @@ export function Composer({
             )}
             <RetrievalPicker value={retrieval} onChange={onRetrievalChange} />
             <ToolsPicker value={tools} onChange={onToolsChange} />
-            {/* Explicit, never automatic: "fata" and "fată" are different
-                words, so restoring diacritics behind the user's back would put
-                words in their mouth. */}
-            {onRestoreDiacritics !== undefined && value.trim().length > 0 && (
-              <Tooltip content="Add Romanian diacritics">
-                <button
-                  type="button"
-                  disabled={restoring}
-                  onClick={() => {
-                    setRestoring(true);
-                    void onRestoreDiacritics(value)
-                      .then((next) => next !== null && commit(next))
-                      .finally(() => setRestoring(false));
-                  }}
-                  aria-label="Add Romanian diacritics"
-                  className="hover:bg-hover text-fg-muted hover:text-fg inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors duration-(--duration-fast)"
-                >
-                  {restoring ? <Spinner className="size-3.5" /> : <SpellCheck className="size-3.5" />}
-                  ăâîșț
-                </button>
-              </Tooltip>
-            )}
             <SkillPicker
               skills={pickableSkills}
               pinnedActive={pinnedActiveSkills}

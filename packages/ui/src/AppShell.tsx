@@ -27,7 +27,7 @@ import { useHotkey, MOD_LABEL } from "./hooks/useHotkey";
 import { useImageUpload, type ImageBlock } from "./hooks/useImageUpload";
 import { useReadAloudPreference, useSpeech } from "./hooks/useSpeech";
 import { useTheme } from "./hooks/useTheme";
-import { useRestoreDiacritics, useTranscribe } from "./hooks/useTranscribe";
+import { useTranscribe } from "./hooks/useTranscribe";
 import { useCapture } from "./hooks/useCapture";
 import { useDeviceId } from "./hooks/useDeviceId";
 import { useSystemAudio } from "./hooks/useSystemAudio";
@@ -98,7 +98,6 @@ export function AppShell({
   const stream = useSendMessage();
   const upload = useImageUpload();
   const transcribe = useTranscribe();
-  const restoreText = useRestoreDiacritics();
   const deviceId = useDeviceId();
 
   const speech = useSpeech();
@@ -115,6 +114,10 @@ export function AppShell({
    */
   const captureSync = useCapture(deviceId, user?.capture);
   const systemAudio = useSystemAudio((text) => composerRef.current?.insertAtCaret(text));
+  // Mirrored from the composer, which owns the recorder. Needed here because
+  // starting system audio must *stop* the microphone, and a toggle would start
+  // it instead when it happened to be idle.
+  const [micRecording, setMicRecording] = useState(false);
 
   const stopSystemAudio = useCallback(() => {
     systemAudio.stop();
@@ -122,18 +125,29 @@ export function AppShell({
   }, [systemAudio, captureSync]);
 
   const toggleSystemAudio = useCallback(() => {
-    if (captureSync.indicator.kind === "local" && captureSync.indicator.mode === "system") {
+    // Decided from local state, not the synced indicator: that one is a server
+    // round-trip behind, so a quick second press would read as "not running"
+    // and start a second capture.
+    if (systemAudio.status === "listening" || systemAudio.status === "starting") {
       stopSystemAudio();
       return;
     }
     if (platform.systemAudio === null) return;
-    // Mic and system audio share one microphone-shaped mental model and one
-    // transcript; running both would interleave two speakers into one draft.
-    composerRef.current?.toggleDictation();
+    // The composer must be on screen for the transcript to land anywhere.
+    setView("chat");
+    // Stop the microphone if it is running — and only then. Calling the toggle
+    // unconditionally *started* it whenever it was idle.
+    if (micRecording) composerRef.current?.toggleDictation();
     void systemAudio.start(platform.systemAudio.ensurePermission).then((ok) => {
       if (ok) captureSync.set("system");
     });
-  }, [captureSync, platform, systemAudio, stopSystemAudio]);
+  }, [captureSync, platform, systemAudio, stopSystemAudio, micRecording]);
+
+  /** The hotkey can fire from Skills or Settings, where there is no composer. */
+  const toggleMic = useCallback(() => {
+    setView("chat");
+    composerRef.current?.toggleDictation();
+  }, []);
 
   /**
    * Read-aloud plays through the same speakers system audio is listening to, so
@@ -245,25 +259,7 @@ export function AppShell({
     [threadId, threadActions, onNavigate, stream, pendingSkillIds, skills, pendingModel, pendingThinking, pendingEffort, pendingLanguage, pendingRetrieval, pendingTools],
   );
 
-  /**
-   * Diacritics for typed text, on request.
-   *
-   * Returns null rather than throwing so the composer can simply leave the
-   * draft alone: a correction that could not be made is not an error worth
-   * interrupting a sentence for.
-   */
-  const restoreDiacritics = useCallback(
-    async (text: string): Promise<string | null> => {
-      try {
-        return (await restoreText({ text })).text;
-      } catch (error) {
-        const data = (error as { data?: { message?: string } }).data;
-        setNotice(data?.message ?? "Could not add diacritics just now.");
-        return null;
-      }
-    },
-    [restoreText],
-  );
+
 
   /** PRD §5 F6: one transcribe path, whether the mic was started by button or hotkey. */
   const dictate = useCallback(
@@ -430,10 +426,10 @@ export function AppShell({
     if (platform.onGlobalHotkey === null) return;
     return platform.onGlobalHotkey((action) => {
       if (action === "readAloud") readAloud();
-      if (action === "dictate") composerRef.current?.toggleDictation();
+      if (action === "dictate") toggleMic();
       if (action === "systemAudio") toggleSystemAudio();
     });
-  }, [platform, readAloud, toggleSystemAudio]);
+  }, [platform, readAloud, toggleSystemAudio, toggleMic]);
   useEffect(() => {
     if (speech.error !== null) setNotice(speech.error);
   }, [speech.error]);
@@ -908,9 +904,9 @@ export function AppShell({
               if (threadId === null) setPendingTools(next);
               else void threadActions.setTools({ threadId, tools: next });
             }}
-            onRestoreDiacritics={restoreDiacritics}
             onMicChange={(recording) => {
-              if (recording && systemAudio.status === "listening") systemAudio.stop();
+              setMicRecording(recording);
+              if (recording && systemAudio.status === "listening") stopSystemAudio();
               captureSync.set(recording ? "mic" : "off");
             }}
             systemAudioActive={systemAudio.status === "listening"}

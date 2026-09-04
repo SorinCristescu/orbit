@@ -1,5 +1,5 @@
 import { globalShortcut } from "electron";
-import { DEFAULT_HOTKEYS } from "@orbit/backend/defaults";
+import { DEFAULT_HOTKEYS, reconcileHotkeys } from "@orbit/backend/defaults";
 import type { HotkeyConflict } from "@shared/ipc";
 
 /**
@@ -71,9 +71,13 @@ function register(
   return { registered, conflicts: found };
 }
 
-function isDeliberateOverload(a: HotkeyAction, b: HotkeyAction): boolean {
-  const pair = new Set<HotkeyAction>([a, b]);
-  return pair.has("quickAsk") && pair.has("pushToTalk");
+/**
+ * Two actions sharing one accelerator used to be legitimate: ⌥Space was Quick
+ * Ask on tap and push-to-talk on hold. Both captures now toggle, so nothing
+ * shares a key and any collision is a real user error worth naming.
+ */
+function isDeliberateOverload(_a: HotkeyAction, _b: HotkeyAction): boolean {
+  return false;
 }
 
 /**
@@ -84,7 +88,10 @@ export function applyHotkeys(
   keymap: Readonly<Record<string, string>>,
   onAction: HotkeyHandler,
 ): readonly HotkeyConflict[] {
-  let result = register(keymap, onAction);
+  // Reconciled first: a keymap saved before an action was renamed still carries
+  // the old name and lacks the new one, and registering it as-is leaves a
+  // feature with no key while Settings shows a binding that does nothing.
+  let result = register(reconcileHotkeys(keymap), onAction);
   if (result.registered === 0 && keymap !== DEFAULT_HOTKEYS) {
     const fallback = register(DEFAULT_HOTKEYS, onAction);
     result = {

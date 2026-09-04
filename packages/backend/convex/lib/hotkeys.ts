@@ -19,3 +19,26 @@ export const DEFAULT_HOTKEYS: Record<string, string> = {
   toggleWindow: "CommandOrControl+Shift+O",
   readAloud: "CommandOrControl+Shift+P",
 };
+
+/**
+ * A stored keymap, reconciled against the actions that currently exist.
+ *
+ * Renaming an action leaves the old name in every user's saved preferences
+ * forever: `pushToTalk` and `dictateAndSend` outlived hold-to-talk, and the new
+ * `dictate` and `systemAudio` had no rows at all. Registration tolerated that
+ * by falling back to defaults, so the keys worked while Settings still listed
+ * bindings that did nothing — which is the confusing half of a rename.
+ *
+ * Dropping unknown actions and filling missing ones makes the next rename
+ * self-healing instead of a migration.
+ */
+export function reconcileHotkeys(
+  stored: Readonly<Record<string, string>> | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const action of Object.keys(DEFAULT_HOTKEYS)) {
+    const bound = stored?.[action];
+    out[action] = bound !== undefined && bound !== "" ? bound : (DEFAULT_HOTKEYS[action] ?? "");
+  }
+  return out;
+}

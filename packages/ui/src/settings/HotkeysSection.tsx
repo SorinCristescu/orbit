@@ -52,7 +52,7 @@ export function HotkeysSection({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [recording, keymap, onChange]);
 
-  const actions = Object.keys(DEFAULT_HOTKEYS).filter((a) => a !== "pushToTalk");
+  const actions = Object.keys(DEFAULT_HOTKEYS);
 
   return (
     <div className="space-y-1.5">
