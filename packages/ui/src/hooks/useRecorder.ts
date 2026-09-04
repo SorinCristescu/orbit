@@ -50,6 +50,10 @@ export function useRecorder() {
 
   const start = useCallback(async (source: CaptureSource = "mic", loopback?: () => Promise<MediaStream>) => {
     setError(null);
+    // macOS allows one loopback session at a time, so a stream left open by a
+    // failed start would make the next request contend with itself. `release`
+    // is idempotent, so this costs nothing when there is nothing to release.
+    release();
     try {
       const stream =
         source === "system" && loopback !== undefined
@@ -85,15 +89,19 @@ export function useRecorder() {
       setIsRecording(true);
       return true;
     } catch (e) {
-      const denied = e instanceof DOMException && e.name === "NotAllowedError";
+      const name = e instanceof DOMException ? e.name : "";
+      const detail = e instanceof Error ? e.message : String(e);
       setError(
-        source === "system"
-          ? denied
+        name === "NotAllowedError"
+          ? source === "system"
             ? "macOS denied the capture. Grant Screen Recording, then relaunch."
-            : "Could not capture system audio. Restart the desktop app and retry."
-          : denied
-            ? "Microphone access was denied."
-            : "Could not start the microphone.",
+            : "Microphone access was denied."
+          : // Anything else carries its own name and message: a second start
+            // failing where the first succeeded is a platform state problem,
+            // and the exception is the only thing that says which.
+            `Could not start ${source === "system" ? "system audio" : "the microphone"}${
+              name === "" ? "" : ` (${name})`
+            }. ${detail}`.trim(),
       );
       return false;
     }

@@ -890,6 +890,7 @@ export function AppShell({
               else void threadActions.setTools({ threadId, tools: next });
             }}
             onMicChange={(active) => captureSync.set(active ?? "off")}
+            onCaptureError={setNotice}
             {...(platform.systemAudio === null ? {} : { onLoopbackStream: loopbackStream })}
             remoteCapture={
               captureSync.indicator.kind === "remote"

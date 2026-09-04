@@ -71,6 +71,7 @@ export function Composer({
   onToolsChange,
   onLoopbackStream,
   onMicChange,
+  onCaptureError,
   remoteCapture,
   pickableSkills,
   pinnedActiveSkills,
@@ -118,6 +119,8 @@ export function Composer({
   onToolsChange: (tools: ToolId[]) => void;
   /** Told which source is recording, if any, so the shell can publish it. */
   onMicChange?: (source: CaptureSource | null) => void;
+  /** Surfaced by the shell, since a tooltip is not where a failure should live. */
+  onCaptureError?: (message: string) => void;
   /** Opens a loopback stream. Absent on shells that cannot capture system audio. */
   onLoopbackStream?: () => Promise<MediaStream>;
   /** Set when another device is capturing; the text describes what and where. */
@@ -228,6 +231,10 @@ export function Composer({
   useEffect(() => {
     onMicChange?.(recorder.isRecording ? source : null);
   }, [recorder.isRecording, source, onMicChange]);
+
+  useEffect(() => {
+    if (recorder.error !== null) onCaptureError?.(recorder.error);
+  }, [recorder.error, onCaptureError]);
 
   useImperativeHandle(
     ref,
