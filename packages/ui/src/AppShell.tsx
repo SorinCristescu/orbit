@@ -265,7 +265,7 @@ export function AppShell({
     [restoreText],
   );
 
-  /** PRD §5 F6: one transcribe path for the composer mic and the hotkey HUD. */
+  /** PRD §5 F6: one transcribe path, whether the mic was started by button or hotkey. */
   const dictate = useCallback(
     async (audio: RecordedAudio, mode: "insert" | "send") => {
       setNotice(null);

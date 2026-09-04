@@ -34,11 +34,6 @@ export interface RecordedAudio {
   readonly durationMs: number;
 }
 
-/**
- * Push-to-talk recordings that started from a global hotkey (PRD §5 F6),
- * captured by the shell's HUD while some other app had focus. The in-window
- * mic button needs none of this: it records with getUserMedia on both shells.
- */
 export interface SystemAudioApi {
   /**
    * Screen Recording gates loopback audio on macOS and cannot be prompted for

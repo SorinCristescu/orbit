@@ -59,13 +59,6 @@ export const overlayResult = z.discriminatedUnion("kind", [
 ]);
 export type OverlayResult = z.infer<typeof overlayResult>;
 
-export const recordedAudio = z.object({
-  bytes: z.instanceof(Uint8Array),
-  mimeType: z.string(),
-  durationMs: z.number().nonnegative(),
-});
-export type RecordedAudio = z.infer<typeof recordedAudio>;
-
 
 /** Renderer → main, request/response. */
 export const channels = {
