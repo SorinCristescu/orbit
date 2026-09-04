@@ -130,7 +130,10 @@ describe("toAnthropicMessages", () => {
 });
 
 describe("answer language — per-thread output language override", () => {
-  const mirrorLine = "Reply in the language the user used";
+  // Anchored to the *latest* message on purpose: phrased as "the language the
+  // user used", the rule lost to the standing bilingual hint and answered an
+  // English question in Romanian.
+  const mirrorLine = "Reply in the language of their most recent message";
   const last = (language?: "auto" | "ro" | "pt") =>
     buildSystem(
       { ...persona, ...(language === undefined ? {} : { answerLanguage: language }) },

@@ -4,6 +4,7 @@ import { modelId } from "./model/ids.js";
 import { effortLevel, thinkingMode } from "./model/reasoning.js";
 import { answerLanguage } from "./model/languages.js";
 import { retrievalMode } from "./model/retrieval.js";
+import { toolId } from "./model/tools.js";
 
 /**
  * PRD §4 verbatim, with three additions the PRD's prose requires but its code
@@ -64,6 +65,10 @@ export default defineSchema({
     // Whether a turn may search the knowledge base. Unset means "auto": a cheap
     // router decides per message. See model/retrieval.ts.
     retrieval: v.optional(retrievalMode),
+    // Tools this thread may use. Unset means "whatever the active skills ask
+    // for"; an empty array is the user turning them all off, which is why this
+    // is optional rather than defaulting to [].
+    tools: v.optional(v.array(toolId)),
     // Unsent composer text, synced so a draft started on one device can be
     // finished on another. Debounced client-side; never per keystroke.
     draft: v.optional(v.string()),
@@ -114,6 +119,9 @@ export default defineSchema({
     sources: v.optional(
       v.array(v.object({ documentId: v.id("documents"), title: v.string() })),
     ),
+    // Pages the answer cited through web search or fetch. The docs require
+    // sources be shown to the reader, so these are stored, not just streamed.
+    webSources: v.optional(v.array(v.object({ url: v.string(), title: v.string() }))),
     usage: v.optional(
       v.object({
         inputTokens: v.number(),
@@ -147,6 +155,9 @@ export default defineSchema({
     // Knowledge this skill leans on. Retrieval in a thread using the skill is
     // scoped to this collection instead of the whole library.
     collectionId: v.optional(v.id("collections")),
+    // Tools this skill needs, declared in its own frontmatter the same way
+    // `knowledge:` declares its collection.
+    tools: v.optional(v.array(toolId)),
   })
     .index("by_user_slug", ["userId", "slug"])
     .index("by_user_enabled", ["userId", "enabled"]),

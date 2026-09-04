@@ -26,6 +26,9 @@ export const skillFrontmatter = z.object({
   // declares its own knowledge rather than depending on a dropdown someone
   // remembered to set.
   knowledge: z.string().trim().min(1).max(120).optional(),
+  // A comma-separated list, e.g. `tools: web_search, web_fetch`. Parsed
+  // leniently in model/tools.ts so an unknown name does not reject the file.
+  tools: z.string().trim().max(200).optional(),
 });
 export type SkillFrontmatter = z.infer<typeof skillFrontmatter>;
 

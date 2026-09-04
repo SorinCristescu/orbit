@@ -14,6 +14,7 @@ import { normalizeRomanian } from "./lib/romanian.js";
 import { requireUser } from "./lib/identity.js";
 import { modelId } from "./model/ids.js";
 import { canPin, normalizeLabel } from "./model/buttons.js";
+import { parseToolList, toolId } from "./model/tools.js";
 import { enforceLimit } from "./rateLimit.js";
 
 /**
@@ -36,6 +37,7 @@ const skillShape = v.object({
   hasPreviousVersion: v.boolean(),
   buttonLabel: v.optional(v.string()),
   collectionId: v.optional(v.id("collections")),
+  tools: v.optional(v.array(toolId)),
 });
 
 function publicShape(s: Doc<"skills">) {
@@ -52,6 +54,7 @@ function publicShape(s: Doc<"skills">) {
     hasPreviousVersion: s.previousBody !== undefined,
     ...(s.buttonLabel === undefined ? {} : { buttonLabel: s.buttonLabel }),
     ...(s.collectionId === undefined ? {} : { collectionId: s.collectionId }),
+    ...(s.tools === undefined ? {} : { tools: s.tools }),
   };
 }
 
@@ -92,6 +95,7 @@ export const detail = query({
       hasPreviousVersion: v.boolean(),
       buttonLabel: v.optional(v.string()),
       collectionId: v.optional(v.id("collections")),
+      tools: v.optional(v.array(toolId)),
     }),
     v.null(),
   ),
@@ -112,6 +116,7 @@ export const detail = query({
       hasPreviousVersion: skill.previousBody !== undefined,
       ...(skill.buttonLabel === undefined ? {} : { buttonLabel: skill.buttonLabel }),
       ...(skill.collectionId === undefined ? {} : { collectionId: skill.collectionId }),
+      ...(skill.tools === undefined ? {} : { tools: skill.tools }),
     };
   },
 });
@@ -209,6 +214,7 @@ export const upload = action({
       autoActivate: parsed.data.auto_activate,
       ...(parsed.data.model === undefined ? {} : { preferredModel: parsed.data.model }),
       ...(parsed.data.knowledge === undefined ? {} : { knowledge: parsed.data.knowledge }),
+      tools: parseToolList(parsed.data.tools),
       storageId,
       checksum: await sha256(normalizeRomanian(text)),
     });
@@ -230,6 +236,7 @@ export const upsert = internalMutation({
     // user's own collections are readable. Resolving by name keeps the file
     // portable between deployments.
     knowledge: v.optional(v.string()),
+    tools: v.optional(v.array(toolId)),
   },
   returns: v.object({ slug: v.string(), version: v.number() }),
   handler: async (ctx, { knowledge, ...args }) => {

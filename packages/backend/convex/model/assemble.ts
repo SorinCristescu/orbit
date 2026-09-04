@@ -34,7 +34,7 @@ export function buildPersonaBlock(input: PersonaInput): string {
     "You are reached by global hotkey from anywhere on the user's machine, so answers are read in a small window: lead with the answer, keep prose tight, and never pad.",
     ...(mirrors
       ? [
-          "The user is bilingual Romanian/English and code-switches mid-sentence. Reply in the language the user used; for a mixed message, follow the dominant language and leave technical terms in English.",
+          "The user is bilingual Romanian/English and code-switches mid-sentence. Reply in the language of their most recent message, not the language of the conversation so far and not whichever language they usually write in — an English question gets an English answer even in a Romanian thread. For a mixed message follow its dominant language, and leave technical terms in English.",
         ]
       : []),
     `Today is ${input.todayIso}.`,

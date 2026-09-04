@@ -19,6 +19,8 @@ interface Draft {
   autoActivate: boolean;
   /** Collection *name*, matching the `knowledge:` frontmatter key. */
   knowledge: string;
+  /** Tool ids, matching the `tools:` frontmatter key. */
+  tools: string[];
   body: string;
 }
 
@@ -63,6 +65,7 @@ export function SkillEditor({
         model: "",
         autoActivate: false,
         knowledge: "",
+        tools: [],
         body: starter.body,
       });
       return;
@@ -76,6 +79,7 @@ export function SkillEditor({
       autoActivate: detail.autoActivate,
       knowledge:
         (collections ?? []).find((c) => c._id === detail.collectionId)?.name ?? "",
+      tools: [...(detail.tools ?? [])],
       body: detail.body,
     });
   }, [open, creating, detail, collections]);
@@ -96,6 +100,7 @@ export function SkillEditor({
           ...(draft.model === "" ? {} : { model: draft.model }),
           autoActivate: draft.autoActivate,
           ...(draft.knowledge === "" ? {} : { knowledge: draft.knowledge }),
+          ...(draft.tools.length === 0 ? {} : { tools: draft.tools.join(", ") }),
           body: draft.body,
         }),
       });
@@ -200,6 +205,35 @@ export function SkillEditor({
               </Field>
             </div>
 
+            <Field
+              label="Tools"
+              hint="Turned on automatically whenever this skill is active, unless the thread overrides it."
+            >
+              <div className="flex flex-wrap gap-4">
+                {SKILL_TOOLS.map((tool) => (
+                  <label
+                    key={tool.id}
+                    className="text-fg-subtle flex items-center gap-1.5 text-xs"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={draft.tools.includes(tool.id)}
+                      onChange={(e) =>
+                        set(
+                          "tools",
+                          e.target.checked
+                            ? [...draft.tools, tool.id]
+                            : draft.tools.filter((t) => t !== tool.id),
+                        )
+                      }
+                      className="accent-accent size-3.5"
+                    />
+                    {tool.label}
+                  </label>
+                ))}
+              </div>
+            </Field>
+
             <label className="text-fg-subtle flex items-center gap-2 text-xs">
               <input
                 type="checkbox"
@@ -251,6 +285,12 @@ export function SkillEditor({
     </Dialog>
   );
 }
+
+/** Ids must match the backend registry in model/tools.ts. */
+const SKILL_TOOLS = [
+  { id: "web_search", label: "Web search" },
+  { id: "web_fetch", label: "Read pages" },
+] as const;
 
 const INPUT =
   "border-border bg-canvas text-fg placeholder:text-fg-subtle focus:border-border-strong w-full rounded-lg border px-2.5 py-2 text-sm outline-none focus:ring-2 focus:ring-(--ring) disabled:opacity-60";

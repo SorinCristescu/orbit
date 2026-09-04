@@ -59,6 +59,7 @@ const messageShape = v.object({
   sources: v.optional(
     v.array(v.object({ documentId: v.id("documents"), title: v.string() })),
   ),
+  webSources: v.optional(v.array(v.object({ url: v.string(), title: v.string() }))),
   usage: v.optional(usageValidator),
 });
 
@@ -243,6 +244,25 @@ export const finalizeAssistant = internalMutation({
  * PRD §5 F1 AC3: a failed generation is never left permanently "streaming", and
  * the reason must be legible to a human, not a provider stack trace.
  */
+/**
+ * Pages the finished answer cited.
+ *
+ * Written at the end rather than streamed: citations arrive interleaved with
+ * the text, and a partial source list flickering under a streaming answer is
+ * worse than one that appears with the finished answer.
+ */
+export const setWebSources = internalMutation({
+  args: {
+    messageId: v.id("messages"),
+    webSources: v.array(v.object({ url: v.string(), title: v.string() })),
+  },
+  returns: v.null(),
+  handler: async (ctx, { messageId, webSources }) => {
+    if (webSources.length > 0) await ctx.db.patch(messageId, { webSources });
+    return null;
+  },
+});
+
 export const markError = internalMutation({
   args: { messageId: v.id("messages"), error: v.string() },
   returns: v.null(),

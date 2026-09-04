@@ -18,6 +18,12 @@ import { humanizeProviderError } from "./lib/errors.js";
 import { enforceLimit } from "./rateLimit.js";
 import { browserAction, jsonError, sseHeaders } from "./lib/http.js";
 import { NOTHING, retrieve } from "./lib/retrieval.js";
+import {
+  dedupeWebSources,
+  resolveTools,
+  toolDefinitions,
+  type WebSource,
+} from "./model/tools.js";
 
 /** House style: Zod at every trust boundary. This one faces the public internet. */
 const askRequest = z.object({
@@ -152,6 +158,13 @@ export const ask = browserAction(async (ctx, request) => {
     retrieved.turn ?? undefined,
   );
 
+  // Server tools: Anthropic runs them inside the turn and streams the results
+  // back, so there is no execute-and-resume loop here. Tool definitions sit
+  // ahead of the system array in the cache hierarchy, which is why this is a
+  // per-thread setting rather than something toggled mid-conversation.
+  const activeTools = resolveTools(context.threadTools, context.skillTools);
+  const tools = toolDefinitions(activeTools);
+
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       const batcher = new DeltaBatcher({
@@ -166,21 +179,38 @@ export const ask = browserAction(async (ctx, request) => {
       let usage: NormalizedUsage = ZERO_USAGE;
       let stopReason = "end_turn";
       let settled = false;
+      const webSources: WebSource[] = [];
 
       try {
         controller.enqueue(sse({ type: "start", messageId: assistantMessageId, model }));
 
-        for await (const event of streamGeneration({ model, system, messages })) {
+        for await (const event of streamGeneration({ model, system, messages, tools })) {
           if (event.type === "content_block_delta") {
             if (event.delta.type === "text_delta") {
               controller.enqueue(sse({ type: "delta", text: event.delta.text }));
               await batcher.push(event.delta.text);
+            } else if (event.delta.type === "citations_delta") {
+              // Web search and fetch attach their sources to the text as it
+              // streams. The docs require these be shown to the reader, so
+              // they are collected rather than ignored.
+              const { url, title } = event.delta.citation;
+              if (url !== undefined && url.length > 0) {
+                webSources.push({ url, title: title ?? url });
+              }
             } else if (event.delta.type === "thinking_delta") {
               controller.enqueue(sse({ type: "thinking", text: event.delta.thinking }));
               await ctx.runMutation(internal.messages.appendThinking, {
                 messageId: assistantMessageId,
                 delta: event.delta.thinking,
               });
+            }
+          } else if (event.type === "content_block_start") {
+            // A search or fetch can pause the stream for seconds. Saying which
+            // one is running beats a cursor that appears to have frozen.
+            const block = event.content_block;
+            if (block?.type === "server_tool_use" && block.name !== undefined) {
+              const label = block.name === "web_fetch" ? "Reading a page" : "Searching the web";
+              controller.enqueue(sse({ type: "tool", name: block.name, label }));
             }
           } else if (event.type === "message_start") {
             usage = mergeUsage(usage, event.message.usage);
@@ -194,6 +224,14 @@ export const ask = browserAction(async (ctx, request) => {
 
         await batcher.flush();
         const costUsd = computeCostUsd(model, usage);
+
+        const cited = dedupeWebSources(webSources);
+        if (cited.length > 0) {
+          await ctx.runMutation(internal.messages.setWebSources, {
+            messageId: assistantMessageId,
+            webSources: cited,
+          });
+        }
 
         await ctx.runMutation(internal.messages.finalizeAssistant, {
           messageId: assistantMessageId,

@@ -7,6 +7,7 @@ import { DEFAULT_MODEL, modelId } from "./model/ids.js";
 import { defaultReasoningFor, effortLevel, thinkingMode } from "./model/reasoning.js";
 import { answerLanguage } from "./model/languages.js";
 import { retrievalMode } from "./model/retrieval.js";
+import { toolId } from "./model/tools.js";
 
 const threadShape = v.object({
   _id: v.id("threads"),
@@ -27,6 +28,7 @@ const threadShape = v.object({
   effort: v.optional(effortLevel),
   answerLanguage: v.optional(answerLanguage),
   retrieval: v.optional(retrievalMode),
+  tools: v.optional(v.array(toolId)),
 });
 
 export const create = mutation({
@@ -42,6 +44,7 @@ export const create = mutation({
     effort: v.optional(effortLevel),
     answerLanguage: v.optional(answerLanguage),
     retrieval: v.optional(retrievalMode),
+    tools: v.optional(v.array(toolId)),
   },
   returns: v.id("threads"),
   handler: async (ctx, args) => {
@@ -61,6 +64,7 @@ export const create = mutation({
       ...(args.effort === undefined ? {} : { effort: args.effort }),
       ...(args.answerLanguage === undefined ? {} : { answerLanguage: args.answerLanguage }),
       ...(args.retrieval === undefined ? {} : { retrieval: args.retrieval }),
+      ...(args.tools === undefined ? {} : { tools: args.tools }),
     });
   },
 });
@@ -80,6 +84,24 @@ export const setRetrieval = mutation({
     const user = await requireUser(ctx);
     await requireOwnedThread(ctx, threadId, user._id);
     await ctx.db.patch(threadId, { retrieval });
+    return null;
+  },
+});
+
+/**
+ * Which tools this thread may use.
+ *
+ * Setting it at all is the user taking over from whatever the active skills
+ * declare — including setting it to nothing, which is why there is no way to
+ * express "go back to the skill's choice" other than starting a thread.
+ */
+export const setTools = mutation({
+  args: { threadId: v.id("threads"), tools: v.array(toolId) },
+  returns: v.null(),
+  handler: async (ctx, { threadId, tools }) => {
+    const user = await requireUser(ctx);
+    await requireOwnedThread(ctx, threadId, user._id);
+    await ctx.db.patch(threadId, { tools });
     return null;
   },
 });
@@ -357,11 +379,32 @@ export const recordUsage = internalMutation({
   },
 });
 
+/**
+ * A title is a one-line slot in a sidebar, so it is enforced as one here
+ * rather than hoped for in a prompt. Asked for six words, the model has
+ * returned the opening paragraph of its own answer — markdown heading and
+ * all — which then filled the header and the sidebar row.
+ */
+export function tidyTitle(raw: string): string {
+  const firstLine = raw.split("\n").find((l) => l.trim().length > 0) ?? "";
+  const cleaned = firstLine
+    .replace(/^#{1,6}\s*/, "")
+    .replace(/[*_`]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^["'\u201c\u2018]+|["'\u201d\u2019.]+$/g, "")
+    .trim();
+  if (cleaned.length <= 60) return cleaned.length > 0 ? cleaned : "New thread";
+  // Cut on a word boundary so the ellipsis does not land mid-word.
+  const cut = cleaned.slice(0, 60);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > 30 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
 export const setTitle = internalMutation({
   args: { threadId: v.id("threads"), title: v.string() },
   returns: v.null(),
   handler: async (ctx, { threadId, title }) => {
-    await ctx.db.patch(threadId, { title: title.slice(0, 200) });
+    await ctx.db.patch(threadId, { title: tidyTitle(title) });
     return null;
   },
 });

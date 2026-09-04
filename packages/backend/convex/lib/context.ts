@@ -4,6 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel.js";
 import { modelId } from "../model/ids.js";
 import { answerLanguage } from "../model/languages.js";
 import { retrievalMode } from "../model/retrieval.js";
+import { toolId } from "../model/tools.js";
 
 /**
  * One read for everything a generation needs: thread, model, replayable
@@ -36,6 +37,9 @@ export const forGeneration = internalQuery({
     // Collections the active skills point at. Empty means "search everything",
     // which is also what a thread with no skills gets.
     collectionIds: v.array(v.id("collections")),
+    /** Tools the active skills declare; the thread setting can override them. */
+    skillTools: v.array(toolId),
+    threadTools: v.optional(v.array(toolId)),
   }),
   handler: async (ctx, { threadId, userId, historyLimit }) => {
     const thread = await ctx.db.get(threadId);
@@ -100,6 +104,14 @@ export const forGeneration = internalQuery({
       messages,
       skills,
       memories: memoryDocs.map((m) => m.text),
+      ...(thread.tools === undefined ? {} : { threadTools: thread.tools }),
+      skillTools: [
+        ...new Set(
+          skillDocs
+            .filter((s): s is Doc<"skills"> => s !== null && s.enabled)
+            .flatMap((s) => s.tools ?? []),
+        ),
+      ],
       collectionIds: [
         ...new Set(
           skillDocs

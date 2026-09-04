@@ -7,6 +7,7 @@ import type { ModelId } from "@orbit/backend/models";
 import { defaultReasoningFor } from "@orbit/backend/reasoning";
 import type { AnswerLanguage } from "@orbit/backend/languages";
 import type { RetrievalMode } from "./chat/RetrievalPicker";
+import type { ToolId } from "./chat/ToolsPicker";
 import { cn } from "./lib/cn";
 import { Button } from "./components/ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./components/ui/Dialog";
@@ -72,6 +73,7 @@ export function AppShell({
   >(null);
   const [pendingLanguage, setPendingLanguage] = useState<AnswerLanguage | null>(null);
   const [pendingRetrieval, setPendingRetrieval] = useState<RetrievalMode | null>(null);
+  const [pendingTools, setPendingTools] = useState<ToolId[] | null>(null);
   const [attachments, setAttachments] = useState<readonly (PendingImage & { block: ImageBlock })[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const composerRef = useRef<ComposerHandle>(null);
@@ -128,6 +130,19 @@ export function AppShell({
     threadId === null ? (pendingLanguage ?? "auto") : (thread?.answerLanguage ?? "auto");
   const effectiveRetrieval: RetrievalMode =
     threadId === null ? (pendingRetrieval ?? "auto") : (thread?.retrieval ?? "auto");
+  /**
+   * Before a thread exists the picker shows what the chosen skills would give
+   * it, so turning on a skill visibly turns on its tools rather than leaving
+   * the row looking empty until the first message.
+   */
+  const skillTools: ToolId[] = [
+    ...new Set(
+      (threadId === null ? pendingSkillIds : (thread?.activeSkillIds ?? []))
+        .flatMap((id) => skills?.find((s) => s._id === id)?.tools ?? []),
+    ),
+  ];
+  const effectiveTools: readonly ToolId[] =
+    threadId === null ? (pendingTools ?? skillTools) : (thread?.tools ?? skillTools);
 
   /**
    * Deliberately creates nothing: an empty row would show up in the sidebar and
@@ -166,6 +181,7 @@ export function AppShell({
           ...(pendingEffort === null ? {} : { effort: pendingEffort }),
           ...(pendingLanguage === null ? {} : { answerLanguage: pendingLanguage }),
           ...(pendingRetrieval === null ? {} : { retrieval: pendingRetrieval }),
+          ...(pendingTools === null ? {} : { tools: pendingTools }),
         });
         setPendingSkillIds([]);
         setPendingModel(null);
@@ -173,6 +189,7 @@ export function AppShell({
         setPendingEffort(null);
         setPendingLanguage(null);
         setPendingRetrieval(null);
+        setPendingTools(null);
         onNavigate(target);
       }
       await stream.send({
@@ -183,7 +200,7 @@ export function AppShell({
         ...(voice === undefined ? {} : { voice }),
       });
     },
-    [threadId, threadActions, onNavigate, stream, pendingSkillIds, skills, pendingModel, pendingThinking, pendingEffort, pendingLanguage, pendingRetrieval],
+    [threadId, threadActions, onNavigate, stream, pendingSkillIds, skills, pendingModel, pendingThinking, pendingEffort, pendingLanguage, pendingRetrieval, pendingTools],
   );
 
   /**
@@ -849,6 +866,11 @@ export function AppShell({
             onAnswerLanguageChange={(language) => {
               if (threadId === null) setPendingLanguage(language);
               else void threadActions.setAnswerLanguage({ threadId, language });
+            }}
+            tools={effectiveTools}
+            onToolsChange={(next) => {
+              if (threadId === null) setPendingTools(next);
+              else void threadActions.setTools({ threadId, tools: next });
             }}
             onRestoreDiacritics={restoreDiacritics}
             retrieval={effectiveRetrieval}

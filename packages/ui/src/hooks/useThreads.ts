@@ -34,6 +34,7 @@ export function useThreadActions() {
     setDraft: useMutation(api.threads.setDraft),
     setAnswerLanguage: useMutation(api.threads.setAnswerLanguage),
     setRetrieval: useMutation(api.threads.setRetrieval),
+    setTools: useMutation(api.threads.setTools),
     remove: useMutation(api.threads.remove),
   };
 }

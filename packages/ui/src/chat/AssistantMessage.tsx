@@ -1,6 +1,6 @@
 "use client";
 
-import { Brain, Check, ChevronRight, Copy, FileText, RotateCw, Sparkles, Volume2, X } from "lucide-react";
+import { Brain, Check, ChevronRight, Copy, ExternalLink, FileText, RotateCw, Sparkles, Volume2, X } from "lucide-react";
 import { useState } from "react";
 import { cn } from "../lib/cn";
 import type { Message } from "../hooks/useMessages";
@@ -125,6 +125,27 @@ export function AssistantMessage({
               <span className="text-fg-subtle">[{i + 1}]</span>
               {source.title}
             </span>
+          ))}
+        </div>
+      )}
+
+      {/* Web citations are a requirement, not a courtesy: Anthropic's terms
+          ask that outputs shown to a reader carry links to what they came
+          from. */}
+      {message.webSources !== undefined && message.webSources.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="text-fg-subtle text-xs">From the web</span>
+          {message.webSources.map((source) => (
+            <a
+              key={source.url}
+              href={source.url}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="border-border bg-raised text-fg-muted hover:text-fg inline-flex max-w-72 items-center gap-1 rounded-full border px-2 py-0.5 text-xs"
+            >
+              <ExternalLink className="size-3 shrink-0" aria-hidden />
+              <span className="truncate">{source.title}</span>
+            </a>
           ))}
         </div>
       )}

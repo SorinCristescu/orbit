@@ -15,6 +15,8 @@ export interface SkillFields {
   readonly autoActivate?: boolean;
   /** Collection name this skill leans on; scopes retrieval when it is active. */
   readonly knowledge?: string;
+  /** Comma-separated tool ids the skill needs, e.g. "web_search, web_fetch". */
+  readonly tools?: string;
   readonly body: string;
 }
 
@@ -34,6 +36,9 @@ export function composeSkillFile(fields: SkillFields): string {
   if (fields.autoActivate === true) lines.push("auto_activate: true");
   if (fields.knowledge !== undefined && fields.knowledge !== "") {
     lines.push(`knowledge: ${scalar(fields.knowledge)}`);
+  }
+  if (fields.tools !== undefined && fields.tools !== "") {
+    lines.push(`tools: ${fields.tools}`);
   }
   lines.push("---", "", fields.body.trim(), "");
   return lines.join("\n");

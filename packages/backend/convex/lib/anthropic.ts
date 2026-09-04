@@ -27,6 +27,8 @@ export interface GenerateRequest {
   readonly maxTokens?: number;
   /** Unset falls back to the per-model default in model/reasoning.ts. */
   readonly reasoning?: Partial<ReasoningSettings>;
+  /** Server tools (web search). Omitted entirely when the turn may not search. */
+  readonly tools?: readonly unknown[];
 }
 
 /**
@@ -82,6 +84,15 @@ const streamEvent = z.discriminatedUnion("type", [
       z.object({ type: z.literal("thinking_delta"), thinking: z.string() }),
       z.object({ type: z.literal("signature_delta") }).loose(),
       z.object({ type: z.literal("input_json_delta") }).loose(),
+      // Web search attaches its citations to the text block as it streams.
+      // These are what the docs require be shown alongside the answer, so they
+      // are parsed rather than ignored.
+      z.object({
+        type: z.literal("citations_delta"),
+        citation: z
+          .object({ url: z.string().optional(), title: z.string().nullish() })
+          .loose(),
+      }),
     ]),
   }),
   z.object({
@@ -95,7 +106,13 @@ const streamEvent = z.discriminatedUnion("type", [
     error: z.object({ type: z.string(), message: z.string() }),
   }),
   z.object({ type: z.literal("ping") }),
-  z.object({ type: z.literal("content_block_start") }).loose(),
+  z.object({
+    type: z.literal("content_block_start"),
+    content_block: z
+      .object({ type: z.string(), name: z.string().optional() })
+      .loose()
+      .optional(),
+  }).loose(),
   z.object({ type: z.literal("content_block_stop") }).loose(),
 ]);
 
@@ -155,6 +172,12 @@ export async function* streamGeneration(
       ...shapeFor(request.model, request.maxTokens, request.reasoning),
       system: request.system,
       messages: request.messages,
+      // Tools sit ahead of the system array in the cache hierarchy, so toggling
+      // them mid-thread would invalidate the cached prefix. They are a
+      // per-thread setting for exactly that reason.
+      ...(request.tools === undefined || request.tools.length === 0
+        ? {}
+        : { tools: request.tools }),
       stream: true,
     }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

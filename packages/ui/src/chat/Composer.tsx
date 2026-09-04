@@ -16,6 +16,7 @@ import { ModelPicker } from "./ModelPicker";
 import { ReasoningPicker, type Effort, type Thinking } from "./ReasoningPicker";
 import { LanguagePicker } from "./LanguagePicker";
 import { RetrievalPicker, type RetrievalMode } from "./RetrievalPicker";
+import { ToolsPicker, type ToolId } from "./ToolsPicker";
 import { SkillPicker, type PickableSkill } from "./SkillPicker";
 import { SkillChips, type ActiveSkill } from "./SkillChips";
 
@@ -62,6 +63,8 @@ export function Composer({
   onAnswerLanguageChange,
   retrieval,
   onRetrievalChange,
+  tools,
+  onToolsChange,
   onRestoreDiacritics,
   pickableSkills,
   pinnedActiveSkills,
@@ -104,6 +107,9 @@ export function Composer({
   /** Whether this thread may search the knowledge base. */
   retrieval: RetrievalMode;
   onRetrievalChange: (mode: RetrievalMode) => void;
+  /** Tools available on this thread; empty means none. */
+  tools: readonly ToolId[];
+  onToolsChange: (tools: ToolId[]) => void;
   /** Resolves to the corrected text, or null when nothing could be done. */
   onRestoreDiacritics?: (text: string) => Promise<string | null>;
   /** Everything not pinned as a button — those are already on the empty state. */
@@ -276,6 +282,7 @@ export function Composer({
               <LanguagePicker value={answerLanguage} onChange={onAnswerLanguageChange} />
             )}
             <RetrievalPicker value={retrieval} onChange={onRetrievalChange} />
+            <ToolsPicker value={tools} onChange={onToolsChange} />
             {/* Explicit, never automatic: "fata" and "fată" are different
                 words, so restoring diacritics behind the user's back would put
                 words in their mouth. */}
