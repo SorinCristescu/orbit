@@ -101,8 +101,17 @@ export function useSystemAudio(onCommitted: (text: string) => void) {
         const message = JSON.parse(String(event.data)) as {
           message_type?: string;
           text?: string;
+          error?: string;
         };
-        if (message.message_type === "partial_transcript") {
+        if (message.message_type === "auth_error" || message.message_type === "error") {
+          // Auth failures arrive as a *message* on an open socket, not as a
+          // rejected handshake, so without this they read as a silent close.
+          setState((s) => ({
+            ...s,
+            status: "error",
+            error: message.error ?? "ElevenLabs rejected the session.",
+          }));
+        } else if (message.message_type === "partial_transcript") {
           setState((s) => ({ ...s, partial: message.text ?? "" }));
         } else if (
           message.message_type === "committed_transcript" ||
@@ -130,10 +139,9 @@ export function useSystemAudio(onCommitted: (text: string) => void) {
       setState((s) => ({
         ...s,
         status: "error",
-        error:
-          event.code === 1008 || event.code === 1011
-            ? `ElevenLabs closed the stream (${event.code}). ${event.reason}`.trim()
-            : "The transcription connection closed.",
+        // The code always travels: a normal 1000 after an auth_error looks
+        // identical to a clean end-of-session without it.
+        error: `The transcription connection closed (${event.code}). ${event.reason}`.trim(),
       }));
     };
     socket.current = ws;

@@ -20,6 +20,12 @@ function csp(): string {
     "https://*.ingest.sentry.io",
     "https://*.ingest.de.sentry.io",
     "https://eu.i.posthog.com",
+    // Live dictation is the one call that does not go through Convex: the
+    // realtime socket is opened straight from the renderer with a short-lived
+    // single-use token, so its origin has to be named here. TTS and batch
+    // transcription both proxy through the backend, which is why this was the
+    // first ElevenLabs origin the policy ever needed.
+    "wss://api.elevenlabs.io",
     ...(DEV_URL !== undefined ? ["ws://localhost:*", "http://localhost:*"] : []),
   ].join(" ");
   // Vite's React refresh preamble is an inline script in dev; never in a build.
