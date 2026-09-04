@@ -433,6 +433,11 @@ export function AppShell({
   useEffect(() => {
     if (speech.error !== null) setNotice(speech.error);
   }, [speech.error]);
+  // A capture that fails to start is otherwise silent: the button simply never
+  // lights up, which reads as the click not registering.
+  useEffect(() => {
+    if (systemAudio.error !== null) setNotice(systemAudio.error);
+  }, [systemAudio.error]);
 
   // Read-aloud-on-completion: remember the answer that just finished streaming
   // and speak it as soon as its now-"complete" row shows up in the live query.

@@ -32,6 +32,23 @@ export interface SystemAudioState {
  * reaches the composer. Partials update many times a second and would fight the
  * draft's auto-grow animation.
  */
+/**
+ * A failure here has to name itself, because every cause has a different fix
+ * and the raw messages name none of them. The one that actually bit: Vite
+ * hot-reloads the renderer but not the Electron main process, so a rebuilt UI
+ * calls an IPC channel the running main process has never heard of.
+ */
+function describe(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (message.includes("No handler registered")) {
+    return "Restart the desktop app — it is running an older build than this window.";
+  }
+  if (message.includes("Permission denied") || message.includes("NotAllowedError")) {
+    return "macOS denied the capture. Grant Screen Recording, then relaunch.";
+  }
+  return message.length > 0 ? message : "Could not capture system audio.";
+}
+
 export function useSystemAudio(onCommitted: (text: string) => void) {
   const mintToken = useAction(api.elevenlabs.mintScribeToken);
   const [state, setState] = useState<SystemAudioState>({
@@ -154,11 +171,7 @@ export function useSystemAudio(onCommitted: (text: string) => void) {
         return true;
       } catch (error) {
         teardown();
-        setState({
-          status: "error",
-          error: error instanceof Error ? error.message : "Could not capture system audio.",
-          partial: "",
-        });
+        setState({ status: "error", error: describe(error), partial: "" });
         return false;
       }
     },
