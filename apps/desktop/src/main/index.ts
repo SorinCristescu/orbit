@@ -201,7 +201,7 @@ void app.whenReady().then(async () => {
   // Dev only: lets `electron --inspect` sessions poke at window/hotkey state
   // (ESM main has no `require` for the inspector to reach electron through).
   if (!app.isPackaged) Object.assign(globalThis, {
-      __orbit: { BrowserWindow, globalShortcut, capture, dictation, quickAsk, desktopCapturer, screen, systemPreferences },
+      __orbit: { BrowserWindow, globalShortcut, capture, quickAsk, desktopCapturer, screen, systemPreferences },
     });
 });
 
