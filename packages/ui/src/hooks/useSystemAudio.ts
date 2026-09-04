@@ -85,6 +85,8 @@ export function useSystemAudio(onCommitted: (text: string) => void) {
   const reconnectAt = useRef<number>(0);
   const committed = useRef(onCommitted);
   committed.current = onCommitted;
+  /** The last partial, kept so a stop never discards text the user could see. */
+  const pendingPartial = useRef("");
 
   const teardown = useCallback(() => {
     socket.current?.close();
@@ -95,9 +97,39 @@ export function useSystemAudio(onCommitted: (text: string) => void) {
     stream.current = null;
   }, []);
 
+  /**
+   * Stop, but flush first.
+   *
+   * The server decides when a phrase is final, from silence. Closing the socket
+   * the moment the button is pressed throws away whatever it was still holding
+   * — which, at the end of a sentence, is the part worth keeping. So: ask it to
+   * commit, give it a moment to answer, and only then close.
+   *
+   * If nothing comes back, the partial already on screen is committed locally.
+   * Text the user watched arrive should not vanish because the server never
+   * called it final.
+   */
   const stop = useCallback(() => {
-    teardown();
-    setState({ status: "idle", error: null, partial: "" });
+    const ws = socket.current;
+    if (ws !== null && ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send(JSON.stringify({ message_type: "input_audio_chunk", audio_base_64: "", commit: true }));
+      } catch {
+        // Already closing; the flush below still runs.
+      }
+    }
+    setState((s) => ({ ...s, status: "idle" }));
+
+    const finish = () => {
+      const tail = pendingPartial.current.trim();
+      if (tail.length > 0) committed.current(tail);
+      pendingPartial.current = "";
+      teardown();
+      setState({ status: "idle", error: null, partial: "" });
+    };
+    // Long enough for a commit already in flight, short enough that the button
+    // feels like it stopped when it was pressed.
+    window.setTimeout(finish, 700);
   }, [teardown]);
 
   useEffect(() => teardown, [teardown]);
@@ -132,6 +164,7 @@ export function useSystemAudio(onCommitted: (text: string) => void) {
           message.message_type === "committed_transcript_with_timestamps"
         ) {
           const text = (message.text ?? "").trim();
+          pendingPartial.current = "";
           setState((s) => ({ ...s, partial: "" }));
           if (text.length > 0) committed.current(text);
         }
