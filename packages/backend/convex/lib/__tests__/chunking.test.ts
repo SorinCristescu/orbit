@@ -70,3 +70,28 @@ describe("chunkDocument — degenerate input", () => {
     expect(chunks).toHaveLength(1);
   });
 });
+
+describe("text sitting above a heading", () => {
+  it("is attached to the section before it, not the heading below", () => {
+    // Not a wish — a constraint the PDF transcription prompt depends on.
+    // A CV prints each role's dates and employer above its title; transcribed
+    // in that order, the split at the heading tears them apart and every role
+    // ends up labelled with its neighbour's dates. The prompt therefore
+    // requires each entry to *lead* with its heading, and this test is why.
+    const chunks = chunkDocument(
+      [
+        "## WORK EXPERIENCE",
+        "",
+        "September 2024 - April 2026",
+        "Company: Somewhere Ltd",
+        "",
+        "### Senior Engineer",
+        "",
+        "- Did the work described here.",
+      ].join("\n"),
+      "md",
+    );
+    const withDates = chunks.find((c) => c.text.includes("September 2024"));
+    expect(withDates?.text).not.toContain("### Senior Engineer");
+  });
+});

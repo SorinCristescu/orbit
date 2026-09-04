@@ -20,9 +20,27 @@ export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 /** Sonnet's 1M context covers far more pages than Haiku's 200k. */
 const TRANSCRIBE_MODEL = "claude-sonnet-5" as const;
 
+/**
+ * Reading order is the whole problem.
+ *
+ * A CV, a report with a sidebar, a two-column paper: read column-by-column,
+ * every entry ends up carrying the neighbouring entry's metadata. That damage
+ * is invisible downstream — the text is fluent, the dates are real, and only
+ * the pairing is wrong — so a later answer states a job title against the wrong
+ * employer with total confidence. Naming the failure explicitly is what stops
+ * it; "preserve the structure" does not.
+ */
 const TRANSCRIBE_PROMPT = `Transcribe this document to Markdown.
 
+Reading order comes first. Pages are often laid out in columns, sidebars or side-by-side blocks. Do not read a column from top to bottom when doing so would separate a heading from the text that belongs to it. Follow the order a person reads in: finish one complete entry — its heading, its dates, its organisation, and its body — before starting the next.
+
+**Begin every entry with its heading.** Pages usually print a date, an employer or a label above or beside the title; in the Markdown it must come *after* the heading. Nothing that belongs to an entry may appear before that entry's heading — the text is later split at headings, so anything left above one is silently attached to the entry before it.
+
+Keep everything belonging to one entry together, in this order: heading, then dates, then organisation, then the body. A date, a company name or a technology list must stay with the entry it is physically aligned with on the page. If you cannot tell which entry a line belongs to, attach it to the one it sits alongside, never to the one that happens to follow it in a column.
+
 Preserve the heading structure with #, ## and ### — the headings are what makes the result searchable later. Keep tables as Markdown tables and lists as lists.
+
+Transcribe what is on the page. Do not reorder, summarise, merge or invent anything.
 
 Output only the document's text. No preamble, no commentary, no summary.`;
 
