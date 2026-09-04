@@ -5,11 +5,21 @@ import type { RecordedAudio } from "../platform/types";
 
 const MIME = "audio/webm;codecs=opus";
 
+/** Where the audio comes from. Only the stream differs; everything after is shared. */
+export type CaptureSource = "mic" | "system";
+
 /**
- * In-window dictation (PRD §5 F6): getUserMedia → MediaRecorder → WebM/Opus.
- * Batch Scribe accepts WebM, so no PCM path exists until P6 realtime
- * (PLAN §4.12). The stream is stopped on every exit so the OS mic indicator
- * never stays lit.
+ * In-window dictation (PRD §5 F6): a stream → MediaRecorder → WebM/Opus →
+ * batch Scribe.
+ *
+ * Both capture modes run through here. They differ only in which stream they
+ * open — the microphone, or loopback of whatever the speakers are playing —
+ * and everything downstream (upload, transcription, keyterms, the Romanian
+ * diacritics pass, the stored clip) is identical. Two implementations of the
+ * same pipeline would be two sets of bugs.
+ *
+ * The stream is stopped on every exit so the OS recording indicator never
+ * stays lit.
  */
 export function useRecorder() {
   const [isRecording, setIsRecording] = useState(false);
@@ -23,10 +33,18 @@ export function useRecorder() {
     recorder.current = null;
   };
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (source: CaptureSource = "mic", loopback?: () => Promise<MediaStream>) => {
     setError(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream =
+        source === "system" && loopback !== undefined
+          ? await loopback()
+          : await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (stream.getAudioTracks().length === 0) {
+        stream.getTracks().forEach((t) => t.stop());
+        setError("That capture produced no audio.");
+        return false;
+      }
       const rec = new MediaRecorder(stream, MediaRecorder.isTypeSupported(MIME) ? { mimeType: MIME } : {});
       chunks.current = [];
       rec.ondataavailable = (e) => {
@@ -36,12 +54,19 @@ export function useRecorder() {
       recorder.current = rec;
       startedAt.current = Date.now();
       setIsRecording(true);
+      return true;
     } catch (e) {
+      const denied = e instanceof DOMException && e.name === "NotAllowedError";
       setError(
-        e instanceof DOMException && e.name === "NotAllowedError"
-          ? "Microphone access was denied."
-          : "Could not start the microphone.",
+        source === "system"
+          ? denied
+            ? "macOS denied the capture. Grant Screen Recording, then relaunch."
+            : "Could not capture system audio. Restart the desktop app and retry."
+          : denied
+            ? "Microphone access was denied."
+            : "Could not start the microphone.",
       );
+      return false;
     }
   }, []);
 

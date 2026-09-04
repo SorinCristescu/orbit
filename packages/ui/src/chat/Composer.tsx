@@ -9,7 +9,7 @@ import { Button } from "../components/ui/Button";
 import { Tooltip } from "../components/ui/Tooltip";
 import { MOD_LABEL } from "../hooks/useHotkey";
 import { useAutoGrow } from "../hooks/useAutoGrow";
-import { useRecorder } from "../hooks/useRecorder";
+import { useRecorder, type CaptureSource } from "../hooks/useRecorder";
 import { Spinner } from "../state/Spinner";
 import type { RecordedAudio } from "../platform/types";
 import { usePlatform } from "../platform/context";
@@ -27,17 +27,9 @@ const DRAFT_DEBOUNCE_MS = 500;
 /** PRD §5 F6: hotkey dictation lands at the caret, so the shell needs a handle. */
 export interface ComposerHandle {
   readonly insertAtCaret: (text: string) => void;
-  /**
-   * Append at the end, for a transcript that arrives in pieces.
-   *
-   * `insertAtCaret` is built for a single insert after dictation: it reads the
-   * caret, then focuses. Called once per phrase it fights itself — the caret
-   * read goes stale between segments so they overwrite each other, and every
-   * phrase yanks focus back to the box.
-   */
-  readonly appendText: (text: string) => void;
-  /** Driven by the global hotkey, which has no view of the composer's state. */
+  /** Driven by the global hotkeys, which cannot see the composer's state. */
   readonly toggleDictation: () => void;
+  readonly toggleSystemAudio: () => void;
 }
 
 /** An uploaded image waiting in the composer (PRD §5 F5 AC4: capture-only). */
@@ -77,11 +69,9 @@ export function Composer({
   onRetrievalChange,
   tools,
   onToolsChange,
-  systemAudioActive,
-  onToggleSystemAudio,
+  onLoopbackStream,
   onMicChange,
   remoteCapture,
-  livePartial,
   pickableSkills,
   pinnedActiveSkills,
   onToggleSkill,
@@ -126,15 +116,12 @@ export function Composer({
   /** Tools available on this thread; empty means none. */
   tools: readonly ToolId[];
   onToolsChange: (tools: ToolId[]) => void;
-  /** Told whenever the microphone starts or stops, so the shell can publish it. */
-  onMicChange?: (recording: boolean) => void;
-  /** True only when *this* device is capturing system audio. */
-  systemAudioActive?: boolean;
-  onToggleSystemAudio?: () => void;
+  /** Told which source is recording, if any, so the shell can publish it. */
+  onMicChange?: (source: CaptureSource | null) => void;
+  /** Opens a loopback stream. Absent on shells that cannot capture system audio. */
+  onLoopbackStream?: () => Promise<MediaStream>;
   /** Set when another device is capturing; the text describes what and where. */
   remoteCapture?: string | null;
-  /** The unstable tail of a live transcript, shown but never put in the draft. */
-  livePartial?: string;
   /** Everything not pinned as a button — those are already on the empty state. */
   pickableSkills: readonly PickableSkill[];
   /** Pinned skills currently active, listed so the picker reflects the thread. */
@@ -173,6 +160,11 @@ export function Composer({
   const textareaRef = useAutoGrow(value);
   const platform = usePlatform();
   const recorder = useRecorder();
+  // Which source the single recorder is currently using. Mutual exclusion is
+  // then free: there is one recorder, so a second mode cannot start behind it.
+  const [source, setSource] = useState<CaptureSource>("mic");
+  const micActive = recorder.isRecording && source === "mic";
+  const systemActive = recorder.isRecording && source === "system";
 
   const insertAtCaret = useCallback((text: string) => {
     const el = textareaRef.current;
@@ -192,39 +184,55 @@ export function Composer({
     });
   }, [value.length]);
 
-  const appendText = useCallback((text: string) => {
-    setValue((v) => {
-      const glue = v.length > 0 && !/\s$/.test(v) ? " " : "";
-      return `${v}${glue}${text}`;
-    });
-  }, []);
-
-  const toggleDictation = useCallback(async () => {
-    if (recorder.isRecording) {
-      const audio = await recorder.stop();
-      if (audio === null) return;
-      setTranscribing(true);
-      try {
-        const text = await onDictate(audio);
-        if (text !== null && text.length > 0) insertAtCaret(text);
-      } finally {
-        setTranscribing(false);
+  /**
+   * One pipeline for both modes: record → upload → transcribe → insert.
+   *
+   * The only difference is which stream is opened. Everything after it —
+   * keyterms, language, the Romanian diacritics pass, the stored clip — is
+   * shared, which is the point: a second implementation would be a second set
+   * of bugs, and this feature already proved that.
+   */
+  const toggleCapture = useCallback(
+    async (next: CaptureSource) => {
+      if (recorder.isRecording) {
+        const wasSystem = source === "system";
+        const audio = await recorder.stop();
+        // Pressing the *other* button while recording swaps modes rather than
+        // just stopping, which is what the two buttons look like they do.
+        if (audio !== null) {
+          setTranscribing(true);
+          try {
+            const text = await onDictate(audio);
+            if (text !== null && text.length > 0) insertAtCaret(text);
+          } finally {
+            setTranscribing(false);
+          }
+        }
+        if (next === (wasSystem ? "system" : "mic")) return;
       }
-    } else {
-      await recorder.start();
-    }
-  }, [recorder, onDictate, insertAtCaret]);
+      setSource(next);
+      if (next === "system") {
+        if (onLoopbackStream === undefined) return;
+        await recorder.start("system", onLoopbackStream);
+      } else {
+        await recorder.start("mic");
+      }
+    },
+    [recorder, source, onDictate, insertAtCaret, onLoopbackStream],
+  );
+
+  const toggleDictation = useCallback(() => void toggleCapture("mic"), [toggleCapture]);
 
   // Publish the microphone state upward, so the shell can mirror it to every
   // other device and stop system audio if it was running.
   useEffect(() => {
-    onMicChange?.(recorder.isRecording);
-  }, [recorder.isRecording, onMicChange]);
+    onMicChange?.(recorder.isRecording ? source : null);
+  }, [recorder.isRecording, source, onMicChange]);
 
   useImperativeHandle(
     ref,
-    () => ({ insertAtCaret, appendText, toggleDictation: () => void toggleDictation() }),
-    [insertAtCaret, appendText, toggleDictation],
+    () => ({ insertAtCaret, toggleDictation, toggleSystemAudio: () => void toggleCapture("system") }),
+    [insertAtCaret, toggleDictation, toggleCapture],
   );
 
 
@@ -310,12 +318,6 @@ export function Composer({
             className="text-fg placeholder:text-fg-subtle w-full resize-none overflow-hidden bg-transparent px-3.5 py-3 outline-none transition-[height] duration-(--duration-base) ease-(--ease-orbit)"
           />
 
-          {/* The unstable tail. Kept out of the draft: a value rewritten every
-              syllable would fight the composer's auto-grow animation. */}
-          {livePartial !== undefined && livePartial.length > 0 && (
-            <p className="text-fg-subtle truncate px-3.5 pb-1 text-sm italic">{livePartial}</p>
-          )}
-
           <div className="flex items-center gap-0.5 px-2 pb-2">
             <ModelPicker value={model} onChange={onModelChange} />
             {reasoning !== null && (
@@ -376,18 +378,18 @@ export function Composer({
 
             <Tooltip
               content={
-                recorder.error ?? (recorder.isRecording ? "Stop dictating" : transcribing ? "Transcribing…" : "Dictate what you say")
+                recorder.error ?? (micActive ? "Stop dictating" : transcribing ? "Transcribing…" : "Dictate what you say")
               }
               shortcut="⌥⇧Space"
             >
               <Button
-                variant={recorder.isRecording ? "primary" : "ghost"}
+                variant={micActive ? "primary" : "ghost"}
                 size="iconSm"
-                aria-label={recorder.isRecording ? "Stop dictation" : "Dictate"}
-                aria-pressed={recorder.isRecording}
+                aria-label={micActive ? "Stop dictation" : "Dictate"}
+                aria-pressed={micActive}
                 disabled={transcribing}
-                className={cn(recorder.isRecording && "bg-danger animate-pulse text-white")}
-                onClick={() => void toggleDictation()}
+                className={cn(micActive && "bg-danger animate-pulse text-white")}
+                onClick={() => void toggleCapture("mic")}
               >
                 {transcribing ? <Spinner className="size-4" /> : <Mic />}
               </Button>
@@ -395,22 +397,23 @@ export function Composer({
 
             {/* Loopback capture: what the speakers are playing, which on a call
                 is the other participants and never your own microphone. */}
-            {platform.systemAudio !== null && onToggleSystemAudio !== undefined && (
+            {onLoopbackStream !== undefined && (
               <Tooltip
                 content={
-                  systemAudioActive ? "Stop listening to system audio" : "Transcribe what the other side says"
+                  systemActive ? "Stop listening to system audio" : "Transcribe what the other side says"
                 }
                 shortcut="⌥⇧A"
               >
                 <Button
-                  variant={systemAudioActive ? "primary" : "ghost"}
+                  variant={systemActive ? "primary" : "ghost"}
                   size="iconSm"
-                  aria-label={systemAudioActive ? "Stop system audio" : "Capture system audio"}
-                  aria-pressed={systemAudioActive}
-                  className={cn(systemAudioActive && "bg-danger animate-pulse text-white")}
-                  onClick={onToggleSystemAudio}
+                  aria-label={systemActive ? "Stop system audio" : "Capture system audio"}
+                  aria-pressed={systemActive}
+                  disabled={transcribing}
+                  className={cn(systemActive && "bg-danger animate-pulse text-white")}
+                  onClick={() => void toggleCapture("system")}
                 >
-                  <Headphones />
+                  {transcribing && systemActive ? <Spinner className="size-4" /> : <Headphones />}
                 </Button>
               </Tooltip>
             )}

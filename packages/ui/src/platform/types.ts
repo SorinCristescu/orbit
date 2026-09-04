@@ -36,12 +36,6 @@ export interface RecordedAudio {
 
 export interface SystemAudioApi {
   /**
-   * Same-origin URL of the PCM worklet. Supplied by the shell rather than
-   * built here: worklet modules load under `script-src`, so a blob: URL is
-   * rejected by the desktop CSP and the file has to be a real asset.
-   */
-  readonly workletUrl: string;
-  /**
    * Screen Recording gates loopback audio on macOS and cannot be prompted for
    * programmatically, so this may return false having only pointed the user at
    * Settings. Never start a capture without asking.

@@ -31,7 +31,6 @@ import { useTheme } from "./hooks/useTheme";
 import { useTranscribe } from "./hooks/useTranscribe";
 import { useCapture } from "./hooks/useCapture";
 import { useDeviceId } from "./hooks/useDeviceId";
-import { useSystemAudio } from "./hooks/useSystemAudio";
 import { messageText } from "./hooks/useMessages";
 import { useMessages, useMessageActions } from "./hooks/useMessages";
 import { useSendMessage } from "./hooks/useSendMessage";
@@ -114,49 +113,23 @@ export function AppShell({
    * other — they are exclusive by construction, not by discipline.
    */
   const captureSync = useCapture(deviceId, user?.capture);
-  const systemAudio = useSystemAudio((text) => composerRef.current?.appendText(text));
-  // Mirrored from the composer, which owns the recorder. Needed here because
-  // starting system audio must *stop* the microphone, and a toggle would start
-  // it instead when it happened to be idle.
-  const [micRecording, setMicRecording] = useState(false);
-
-  const stopSystemAudio = useCallback(() => {
-    systemAudio.stop();
-    captureSync.set("off");
-  }, [systemAudio, captureSync]);
-
-  const toggleSystemAudio = useCallback(() => {
-    // Decided from local state, not the synced indicator: that one is a server
-    // round-trip behind, so a quick second press would read as "not running"
-    // and start a second capture.
-    if (systemAudio.status === "listening" || systemAudio.status === "starting") {
-      stopSystemAudio();
-      return;
-    }
-    if (platform.systemAudio === null) return;
-    // The composer must be on screen for the transcript to land anywhere.
-    setView("chat");
-    // Stop the microphone if it is running — and only then. Calling the toggle
-    // unconditionally *started* it whenever it was idle.
-    if (micRecording) composerRef.current?.toggleDictation();
-    void systemAudio.start(platform.systemAudio).then((ok) => {
-      if (ok) captureSync.set("system");
-    });
-  }, [captureSync, platform, systemAudio, stopSystemAudio, micRecording]);
-
-  /** The hotkey can fire from Skills or Settings, where there is no composer. */
-  const toggleMic = useCallback(() => {
-    setView("chat");
-    composerRef.current?.toggleDictation();
-  }, []);
-
   /**
-   * Read-aloud plays through the same speakers system audio is listening to, so
-   * leaving it running would transcribe Orbit's own voice back into the draft.
+   * Loopback capture, as a plain stream.
+   *
+   * The recorder does the rest — the same recorder the microphone uses, so
+   * both modes share one upload, one transcription, one diacritics pass.
    */
-  useEffect(() => {
-    if (speech.status === "playing" && systemAudio.status === "listening") stopSystemAudio();
-  }, [speech.status, systemAudio.status, stopSystemAudio]);
+  const loopbackStream = useCallback(async (): Promise<MediaStream> => {
+    if (platform.systemAudio === null) throw new Error("System audio needs the desktop app.");
+    if (!(await platform.systemAudio.ensurePermission())) {
+      throw new Error("Screen Recording permission is needed, then a relaunch.");
+    }
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    // The video track exists only because getDisplayMedia demands one; keeping
+    // it lit would show a screen-recording indicator for audio we never watch.
+    stream.getVideoTracks().forEach((track) => track.stop());
+    return stream;
+  }, [platform]);
   const orbitConfig = useOrbitConfig();
   const skills = useSkills();
   const skillActions = useSkillActions();
@@ -427,18 +400,21 @@ export function AppShell({
     if (platform.onGlobalHotkey === null) return;
     return platform.onGlobalHotkey((action) => {
       if (action === "readAloud") readAloud();
-      if (action === "dictate") toggleMic();
-      if (action === "systemAudio") toggleSystemAudio();
+      if (action === "dictate") {
+        setView("chat");
+        composerRef.current?.toggleDictation();
+      }
+      if (action === "systemAudio") {
+        setView("chat");
+        composerRef.current?.toggleSystemAudio();
+      }
     });
-  }, [platform, readAloud, toggleSystemAudio, toggleMic]);
+  }, [platform, readAloud]);
   useEffect(() => {
     if (speech.error !== null) setNotice(speech.error);
   }, [speech.error]);
   // A capture that fails to start is otherwise silent: the button simply never
   // lights up, which reads as the click not registering.
-  useEffect(() => {
-    if (systemAudio.error !== null) setNotice(systemAudio.error);
-  }, [systemAudio.error]);
 
   // Read-aloud-on-completion: remember the answer that just finished streaming
   // and speak it as soon as its now-"complete" row shows up in the live query.
@@ -911,13 +887,8 @@ export function AppShell({
               if (threadId === null) setPendingTools(next);
               else void threadActions.setTools({ threadId, tools: next });
             }}
-            onMicChange={(recording) => {
-              setMicRecording(recording);
-              if (recording && systemAudio.status === "listening") stopSystemAudio();
-              captureSync.set(recording ? "mic" : "off");
-            }}
-            systemAudioActive={systemAudio.status === "listening"}
-            {...(platform.systemAudio === null ? {} : { onToggleSystemAudio: toggleSystemAudio })}
+            onMicChange={(active) => captureSync.set(active ?? "off")}
+            {...(platform.systemAudio === null ? {} : { onLoopbackStream: loopbackStream })}
             remoteCapture={
               captureSync.indicator.kind === "remote"
                 ? captureSync.indicator.mode === "mic"
@@ -925,7 +896,6 @@ export function AppShell({
                   : "System audio is being captured on another device"
                 : null
             }
-            livePartial={systemAudio.partial}
             retrieval={effectiveRetrieval}
             onRetrievalChange={(retrieval) => {
               if (threadId === null) setPendingRetrieval(retrieval);
