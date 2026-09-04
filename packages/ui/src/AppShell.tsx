@@ -127,7 +127,9 @@ export function AppShell({
     const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
     // The video track exists only because getDisplayMedia demands one; keeping
     // it lit would show a screen-recording indicator for audio we never watch.
-    stream.getVideoTracks().forEach((track) => track.stop());
+    stream.getVideoTracks().forEach((track) => {
+      if (track.readyState === "live") track.stop();
+    });
     return stream;
   }, [platform]);
   const orbitConfig = useOrbitConfig();

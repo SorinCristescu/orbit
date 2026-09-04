@@ -28,8 +28,18 @@ export function useRecorder() {
   const chunks = useRef<Blob[]>([]);
   const startedAt = useRef(0);
 
+  /**
+   * Stopping a track that has already ended is not harmless on macOS loopback:
+   * video and audio share one capture session, so ending one ends both, and the
+   * second `stop()` reaches Chromium as "Failed to stop a stream that is
+   * already stopped". Checking `readyState` keeps that out of the log — and
+   * `release` runs both after a recording and on unmount, so it has to be safe
+   * to call twice regardless.
+   */
   const release = () => {
-    recorder.current?.stream.getTracks().forEach((t) => t.stop());
+    recorder.current?.stream.getTracks().forEach((t) => {
+      if (t.readyState === "live") t.stop();
+    });
     recorder.current = null;
   };
 
@@ -41,7 +51,9 @@ export function useRecorder() {
           ? await loopback()
           : await navigator.mediaDevices.getUserMedia({ audio: true });
       if (stream.getAudioTracks().length === 0) {
-        stream.getTracks().forEach((t) => t.stop());
+        stream.getTracks().forEach((t) => {
+          if (t.readyState === "live") t.stop();
+        });
         setError("That capture produced no audio.");
         return false;
       }
