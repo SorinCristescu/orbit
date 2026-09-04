@@ -8,6 +8,7 @@ import { cn } from "../lib/cn";
 import { Button } from "../components/ui/Button";
 import { Tooltip } from "../components/ui/Tooltip";
 import { MOD_LABEL } from "../hooks/useHotkey";
+import { useAutoGrow } from "../hooks/useAutoGrow";
 import { useRecorder } from "../hooks/useRecorder";
 import { Spinner } from "../state/Spinner";
 import type { RecordedAudio } from "../platform/types";
@@ -146,7 +147,9 @@ export function Composer({
     setValue(next);
     onDraftChange(next);
   };
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // The ref is the auto-grow hook's: the box follows its content and animates
+  // back down the moment the draft is sent.
+  const textareaRef = useAutoGrow(value);
   const platform = usePlatform();
   const recorder = useRecorder();
 
@@ -265,7 +268,7 @@ export function Composer({
             }}
             placeholder="Ask anything…"
             aria-label="Message"
-            className="text-fg placeholder:text-fg-subtle max-h-80 w-full resize-none bg-transparent px-3.5 py-3 outline-none"
+            className="text-fg placeholder:text-fg-subtle w-full resize-none overflow-hidden bg-transparent px-3.5 py-3 outline-none transition-[height] duration-(--duration-base) ease-(--ease-orbit)"
           />
 
           <div className="flex items-center gap-0.5 px-2 pb-2">
