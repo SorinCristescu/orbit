@@ -1,0 +1,169 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAction } from "convex/react";
+import { api } from "@orbit/backend/api";
+import { encodeChunk } from "../audio/pcm16";
+import { workletUrl } from "../audio/pcmWorklet";
+
+/** Scribe realtime wants pcm_16000; an AudioContext at this rate resamples for free. */
+const SAMPLE_RATE = 16_000;
+const WS_URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
+const MODEL = "scribe_v2_realtime";
+/** A single-use token dies at 15 minutes; reconnect early rather than mid-sentence. */
+const RECONNECT_AFTER_MS = 12 * 60 * 1000;
+
+export interface SystemAudioState {
+  readonly status: "idle" | "starting" | "listening" | "error";
+  readonly error: string | null;
+  /** The unstable tail, shown but never written into the draft. */
+  readonly partial: string;
+}
+
+/**
+ * Transcribe what the speakers are playing, live.
+ *
+ * Streams rather than chunks-and-uploads for two reasons that are really one:
+ * `transcribe` is capped at 120 calls an hour, so 30-second chunks exhaust the
+ * budget in exactly one hour of meeting — and 30 seconds of lag is useless in a
+ * conversation anyway.
+ *
+ * `onCommitted` fires only for text the model has finalised, which is what
+ * reaches the composer. Partials update many times a second and would fight the
+ * draft's auto-grow animation.
+ */
+export function useSystemAudio(onCommitted: (text: string) => void) {
+  const mintToken = useAction(api.elevenlabs.mintScribeToken);
+  const [state, setState] = useState<SystemAudioState>({
+    status: "idle",
+    error: null,
+    partial: "",
+  });
+
+  const stream = useRef<MediaStream | null>(null);
+  const context = useRef<AudioContext | null>(null);
+  const socket = useRef<WebSocket | null>(null);
+  const reconnectAt = useRef<number>(0);
+  const committed = useRef(onCommitted);
+  committed.current = onCommitted;
+
+  const teardown = useCallback(() => {
+    socket.current?.close();
+    socket.current = null;
+    void context.current?.close();
+    context.current = null;
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+  }, []);
+
+  const stop = useCallback(() => {
+    teardown();
+    setState({ status: "idle", error: null, partial: "" });
+  }, [teardown]);
+
+  useEffect(() => teardown, [teardown]);
+
+  const connect = useCallback(async () => {
+    const { token } = await mintToken({});
+    const ws = new WebSocket(
+      `${WS_URL}?model_id=${MODEL}&token=${encodeURIComponent(token)}`,
+    );
+    ws.onmessage = (event) => {
+      try {
+        const message = JSON.parse(String(event.data)) as { type?: string; text?: string };
+        if (message.type === "partial_transcript") {
+          setState((s) => ({ ...s, partial: message.text ?? "" }));
+        } else if (message.type === "committed_transcript") {
+          const text = (message.text ?? "").trim();
+          setState((s) => ({ ...s, partial: "" }));
+          if (text.length > 0) committed.current(text);
+        }
+      } catch {
+        // A frame we cannot parse is not worth ending a meeting over.
+      }
+    };
+    socket.current = ws;
+    reconnectAt.current = Date.now() + RECONNECT_AFTER_MS;
+    return ws;
+  }, [mintToken]);
+
+  const start = useCallback(
+    async (ensurePermission: () => Promise<boolean>) => {
+      setState({ status: "starting", error: null, partial: "" });
+      try {
+        if (!(await ensurePermission())) {
+          setState({
+            status: "error",
+            error: "Orbit needs Screen Recording permission, then a restart.",
+            partial: "",
+          });
+          return false;
+        }
+
+        const captured = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: true,
+        });
+        // Only the audio track is wanted; a live video track would keep the
+        // screen-capture indicator on and cost frames for nothing.
+        captured.getVideoTracks().forEach((track) => track.stop());
+        if (captured.getAudioTracks().length === 0) {
+          captured.getTracks().forEach((t) => t.stop());
+          setState({
+            status: "error",
+            error: "That capture had no audio. Choose a screen, not a window.",
+            partial: "",
+          });
+          return false;
+        }
+        stream.current = captured;
+
+        const ctx = new AudioContext({ sampleRate: SAMPLE_RATE });
+        context.current = ctx;
+        const url = workletUrl();
+        await ctx.audioWorklet.addModule(url);
+        URL.revokeObjectURL(url);
+
+        const tap = new AudioWorkletNode(ctx, "pcm-tap");
+        ctx.createMediaStreamSource(captured).connect(tap);
+        // Not connected to the destination: routing loopback audio back to the
+        // speakers is a feedback loop.
+
+        await connect();
+
+        tap.port.onmessage = (event) => {
+          const ws = socket.current;
+          if (ws === null || ws.readyState !== WebSocket.OPEN) return;
+          ws.send(
+            JSON.stringify({
+              type: "input_audio_chunk",
+              audio: encodeChunk(event.data as Float32Array),
+            }),
+          );
+          // Re-mint before the single-use token expires. Committed text is
+          // already in the draft, so a reconnect loses nothing.
+          if (Date.now() > reconnectAt.current) {
+            reconnectAt.current = Number.POSITIVE_INFINITY;
+            socket.current = null;
+            ws.close();
+            void connect().catch(() => undefined);
+          }
+        };
+
+        setState({ status: "listening", error: null, partial: "" });
+        return true;
+      } catch (error) {
+        teardown();
+        setState({
+          status: "error",
+          error: error instanceof Error ? error.message : "Could not capture system audio.",
+          partial: "",
+        });
+        return false;
+      }
+    },
+    [connect, teardown],
+  );
+
+  return { ...state, start, stop };
+}

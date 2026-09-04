@@ -8,8 +8,11 @@
  */
 export const DEFAULT_HOTKEYS: Record<string, string> = {
   quickAsk: "Alt+Space",
-  pushToTalk: "Alt+Space",
-  dictateAndSend: "Alt+Shift+Space",
+  // Both captures toggle: press to start, press again to stop. Hold-to-talk
+  // needed a focused window to see the key release, which is why the HUD
+  // existed; without it ⌥Space is unambiguously Quick Ask.
+  dictate: "Alt+Shift+Space",
+  systemAudio: "Alt+Shift+A",
   captureRegion: "CommandOrControl+Shift+2",
   captureScreen: "CommandOrControl+Shift+3",
   captureWindow: "CommandOrControl+Shift+4",

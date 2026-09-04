@@ -39,8 +39,13 @@ export interface RecordedAudio {
  * captured by the shell's HUD while some other app had focus. The in-window
  * mic button needs none of this: it records with getUserMedia on both shells.
  */
-export interface DictationApi {
-  readonly onDictation: (cb: (audio: RecordedAudio, mode: "insert" | "send") => void) => () => void;
+export interface SystemAudioApi {
+  /**
+   * Screen Recording gates loopback audio on macOS and cannot be prompted for
+   * programmatically, so this may return false having only pointed the user at
+   * Settings. Never start a capture without asking.
+   */
+  readonly ensurePermission: () => Promise<boolean>;
 }
 
 export interface HotkeyConflict {
@@ -57,7 +62,11 @@ export interface PlatformCapabilities {
   readonly capture: CaptureApi | null;
   /** Null on web: global hotkeys require a desktop shell. Actions are §6.1 names. */
   readonly onGlobalHotkey: ((cb: (action: string) => void) => () => void) | null;
-  readonly dictation: DictationApi | null;
+  /**
+   * Loopback capture of whatever the speakers are playing. Desktop only: the
+   * browser has no equivalent that reaches other applications.
+   */
+  readonly systemAudio: SystemAudioApi | null;
   readonly openExternal: (url: string) => void;
 }
 

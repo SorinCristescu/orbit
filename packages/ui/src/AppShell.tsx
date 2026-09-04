@@ -28,6 +28,9 @@ import { useImageUpload, type ImageBlock } from "./hooks/useImageUpload";
 import { useReadAloudPreference, useSpeech } from "./hooks/useSpeech";
 import { useTheme } from "./hooks/useTheme";
 import { useRestoreDiacritics, useTranscribe } from "./hooks/useTranscribe";
+import { useCapture } from "./hooks/useCapture";
+import { useDeviceId } from "./hooks/useDeviceId";
+import { useSystemAudio } from "./hooks/useSystemAudio";
 import { messageText } from "./hooks/useMessages";
 import { useMessages, useMessageActions } from "./hooks/useMessages";
 import { useSendMessage } from "./hooks/useSendMessage";
@@ -96,10 +99,49 @@ export function AppShell({
   const upload = useImageUpload();
   const transcribe = useTranscribe();
   const restoreText = useRestoreDiacritics();
+  const deviceId = useDeviceId();
+
   const speech = useSpeech();
   const readAloudPref = useReadAloudPreference();
   useTheme(user?.preferences.theme);
   const platform = usePlatform();
+
+  /**
+   * The two captures, and who is doing them.
+   *
+   * `capture.set` publishes to the user document, so every other device shows a
+   * dot while this one holds the microphone. Starting either mode stops the
+   * other — they are exclusive by construction, not by discipline.
+   */
+  const captureSync = useCapture(deviceId, user?.capture);
+  const systemAudio = useSystemAudio((text) => composerRef.current?.insertAtCaret(text));
+
+  const stopSystemAudio = useCallback(() => {
+    systemAudio.stop();
+    captureSync.set("off");
+  }, [systemAudio, captureSync]);
+
+  const toggleSystemAudio = useCallback(() => {
+    if (captureSync.indicator.kind === "local" && captureSync.indicator.mode === "system") {
+      stopSystemAudio();
+      return;
+    }
+    if (platform.systemAudio === null) return;
+    // Mic and system audio share one microphone-shaped mental model and one
+    // transcript; running both would interleave two speakers into one draft.
+    composerRef.current?.toggleDictation();
+    void systemAudio.start(platform.systemAudio.ensurePermission).then((ok) => {
+      if (ok) captureSync.set("system");
+    });
+  }, [captureSync, platform, systemAudio, stopSystemAudio]);
+
+  /**
+   * Read-aloud plays through the same speakers system audio is listening to, so
+   * leaving it running would transcribe Orbit's own voice back into the draft.
+   */
+  useEffect(() => {
+    if (speech.status === "playing" && systemAudio.status === "listening") stopSystemAudio();
+  }, [speech.status, systemAudio.status, stopSystemAudio]);
   const orbitConfig = useOrbitConfig();
   const skills = useSkills();
   const skillActions = useSkillActions();
@@ -258,14 +300,6 @@ export function AppShell({
     setPendingLanguage(null);
   }, [threadId]);
 
-  useEffect(() => {
-    if (platform.dictation === null) return;
-    return platform.dictation.onDictation((audio, mode) => {
-      void dictate(audio, mode).then((text) => {
-        if (mode === "insert" && text !== null) composerRef.current?.insertAtCaret(text);
-      });
-    });
-  }, [platform, dictate]);
 
   // PRD §5 F8: chips are the thread's activeSkillIds resolved against the list —
   // or, before the thread exists, the pending selection.
@@ -396,8 +430,10 @@ export function AppShell({
     if (platform.onGlobalHotkey === null) return;
     return platform.onGlobalHotkey((action) => {
       if (action === "readAloud") readAloud();
+      if (action === "dictate") composerRef.current?.toggleDictation();
+      if (action === "systemAudio") toggleSystemAudio();
     });
-  }, [platform, readAloud]);
+  }, [platform, readAloud, toggleSystemAudio]);
   useEffect(() => {
     if (speech.error !== null) setNotice(speech.error);
   }, [speech.error]);
@@ -873,6 +909,20 @@ export function AppShell({
               else void threadActions.setTools({ threadId, tools: next });
             }}
             onRestoreDiacritics={restoreDiacritics}
+            onMicChange={(recording) => {
+              if (recording && systemAudio.status === "listening") systemAudio.stop();
+              captureSync.set(recording ? "mic" : "off");
+            }}
+            systemAudioActive={systemAudio.status === "listening"}
+            {...(platform.systemAudio === null ? {} : { onToggleSystemAudio: toggleSystemAudio })}
+            remoteCapture={
+              captureSync.indicator.kind === "remote"
+                ? captureSync.indicator.mode === "mic"
+                  ? "Dictation is running on another device"
+                  : "System audio is being captured on another device"
+                : null
+            }
+            livePartial={systemAudio.partial}
             retrieval={effectiveRetrieval}
             onRetrievalChange={(retrieval) => {
               if (threadId === null) setPendingRetrieval(retrieval);

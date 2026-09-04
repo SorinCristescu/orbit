@@ -6,7 +6,7 @@ export type {
   PlatformCapabilities,
   CaptureApi,
   CapturedImage,
-  DictationApi,
+  SystemAudioApi,
   RecordedAudio,
   HotkeyConflict,
 } from "./platform/types";

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Camera, Mic, Paperclip, SpellCheck, Square, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowUp, Camera, Headphones, Mic, Paperclip, SpellCheck, Square, Volume2, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { ModelId } from "@orbit/backend/models";
 import type { AnswerLanguage } from "@orbit/backend/languages";
@@ -27,6 +27,8 @@ const DRAFT_DEBOUNCE_MS = 500;
 /** PRD §5 F6: hotkey dictation lands at the caret, so the shell needs a handle. */
 export interface ComposerHandle {
   readonly insertAtCaret: (text: string) => void;
+  /** Driven by the global hotkey, which has no view of the composer's state. */
+  readonly toggleDictation: () => void;
 }
 
 /** An uploaded image waiting in the composer (PRD §5 F5 AC4: capture-only). */
@@ -66,6 +68,11 @@ export function Composer({
   onRetrievalChange,
   tools,
   onToolsChange,
+  systemAudioActive,
+  onToggleSystemAudio,
+  onMicChange,
+  remoteCapture,
+  livePartial,
   onRestoreDiacritics,
   pickableSkills,
   pinnedActiveSkills,
@@ -111,6 +118,15 @@ export function Composer({
   /** Tools available on this thread; empty means none. */
   tools: readonly ToolId[];
   onToolsChange: (tools: ToolId[]) => void;
+  /** Told whenever the microphone starts or stops, so the shell can publish it. */
+  onMicChange?: (recording: boolean) => void;
+  /** True only when *this* device is capturing system audio. */
+  systemAudioActive?: boolean;
+  onToggleSystemAudio?: () => void;
+  /** Set when another device is capturing; the text describes what and where. */
+  remoteCapture?: string | null;
+  /** The unstable tail of a live transcript, shown but never put in the draft. */
+  livePartial?: string;
   /** Resolves to the corrected text, or null when nothing could be done. */
   onRestoreDiacritics?: (text: string) => Promise<string | null>;
   /** Everything not pinned as a button — those are already on the empty state. */
@@ -171,9 +187,7 @@ export function Composer({
     });
   }, [value.length]);
 
-  useImperativeHandle(ref, () => ({ insertAtCaret }), [insertAtCaret]);
-
-  const toggleDictation = async () => {
+  const toggleDictation = useCallback(async () => {
     if (recorder.isRecording) {
       const audio = await recorder.stop();
       if (audio === null) return;
@@ -187,7 +201,20 @@ export function Composer({
     } else {
       await recorder.start();
     }
-  };
+  }, [recorder, onDictate, insertAtCaret]);
+
+  // Publish the microphone state upward, so the shell can mirror it to every
+  // other device and stop system audio if it was running.
+  useEffect(() => {
+    onMicChange?.(recorder.isRecording);
+  }, [recorder.isRecording, onMicChange]);
+
+  useImperativeHandle(
+    ref,
+    () => ({ insertAtCaret, toggleDictation: () => void toggleDictation() }),
+    [insertAtCaret, toggleDictation],
+  );
+
 
   // Auto-grow: reset to auto first, or the box can only ever get taller.
   const resize = useCallback(() => {
@@ -271,6 +298,12 @@ export function Composer({
             className="text-fg placeholder:text-fg-subtle w-full resize-none overflow-hidden bg-transparent px-3.5 py-3 outline-none transition-[height] duration-(--duration-base) ease-(--ease-orbit)"
           />
 
+          {/* The unstable tail. Kept out of the draft: a value rewritten every
+              syllable would fight the composer's auto-grow animation. */}
+          {livePartial !== undefined && livePartial.length > 0 && (
+            <p className="text-fg-subtle truncate px-3.5 pb-1 text-sm italic">{livePartial}</p>
+          )}
+
           <div className="flex items-center gap-0.5 px-2 pb-2">
             <ModelPicker value={model} onChange={onModelChange} />
             {reasoning !== null && (
@@ -353,9 +386,9 @@ export function Composer({
 
             <Tooltip
               content={
-                recorder.error ?? (recorder.isRecording ? "Stop and transcribe" : transcribing ? "Transcribing…" : "Dictate")
+                recorder.error ?? (recorder.isRecording ? "Stop dictating" : transcribing ? "Transcribing…" : "Dictate what you say")
               }
-              {...(platform.dictation !== null ? { shortcut: "⌥Space" } : {})}
+              shortcut="⌥⇧Space"
             >
               <Button
                 variant={recorder.isRecording ? "primary" : "ghost"}
@@ -363,12 +396,49 @@ export function Composer({
                 aria-label={recorder.isRecording ? "Stop dictation" : "Dictate"}
                 aria-pressed={recorder.isRecording}
                 disabled={transcribing}
-                className={cn(recorder.isRecording && "bg-danger text-white animate-pulse")}
+                className={cn(recorder.isRecording && "bg-danger animate-pulse text-white")}
                 onClick={() => void toggleDictation()}
               >
                 {transcribing ? <Spinner className="size-4" /> : <Mic />}
               </Button>
             </Tooltip>
+
+            {/* Loopback capture: what the speakers are playing, which on a call
+                is the other participants and never your own microphone. */}
+            {platform.systemAudio !== null && onToggleSystemAudio !== undefined && (
+              <Tooltip
+                content={
+                  systemAudioActive ? "Stop listening to system audio" : "Transcribe what the other side says"
+                }
+                shortcut="⌥⇧A"
+              >
+                <Button
+                  variant={systemAudioActive ? "primary" : "ghost"}
+                  size="iconSm"
+                  aria-label={systemAudioActive ? "Stop system audio" : "Capture system audio"}
+                  aria-pressed={systemAudioActive}
+                  className={cn(systemAudioActive && "bg-danger animate-pulse text-white")}
+                  onClick={onToggleSystemAudio}
+                >
+                  <Headphones />
+                </Button>
+              </Tooltip>
+            )}
+
+            {/* Another device is capturing. A dot rather than a pulsing button,
+                because a button here would invite a click that cannot stop a
+                microphone held by a different machine. */}
+            {remoteCapture !== null && remoteCapture !== undefined && (
+              <Tooltip content={remoteCapture}>
+                <span
+                  className="ml-0.5 flex size-5 items-center justify-center"
+                  role="status"
+                  aria-label={remoteCapture}
+                >
+                  <span className="bg-danger size-1.5 animate-pulse rounded-full" />
+                </span>
+              </Tooltip>
+            )}
 
             {isStreaming ? (
               <Tooltip content="Stop generating" shortcut="Esc">

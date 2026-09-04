@@ -64,6 +64,10 @@ export function createMainWindow(startHidden: boolean): BrowserWindow {
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     trafficLightPosition: { x: 14, y: 14 },
     webPreferences: {
+      // A capture started by hotkey keeps running with the window hidden, and
+      // Chromium throttles timers in hidden windows hard enough to starve the
+      // audio graph.
+      backgroundThrottling: false,
       // PRD §6.2, verbatim.
       preload: join(__dirname, "../preload/index.cjs"),
       contextIsolation: true,

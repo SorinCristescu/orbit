@@ -81,7 +81,7 @@ export function ThreadEmptyState({
         {platform.capture !== null && (
           <Legend icon={<Camera />} keys={`${MOD_LABEL}⇧2`} label="capture region" />
         )}
-        {platform.dictation !== null && <Legend icon={<Mic />} keys="⌥Space" label="hold to talk" />}
+        <Legend icon={<Mic />} keys="⌥⇧Space" label="dictate" />
       </dl>
     </div>
   );

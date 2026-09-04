@@ -5,6 +5,7 @@ import { effortLevel, thinkingMode } from "./model/reasoning.js";
 import { answerLanguage } from "./model/languages.js";
 import { retrievalMode } from "./model/retrieval.js";
 import { toolId } from "./model/tools.js";
+import { captureState } from "./model/capture.js";
 
 /**
  * PRD §4 verbatim, with three additions the PRD's prose requires but its code
@@ -23,6 +24,10 @@ export default defineSchema({
     email: v.string(),
     name: v.optional(v.string()),
     imageUrl: v.optional(v.string()),
+    // Which device, if any, is currently capturing audio. Server state rather
+    // than local because the indicator must appear on every device — and this
+    // rides on the user document, which every client already subscribes to.
+    capture: v.optional(captureState),
     preferences: v.object({
       defaultModel: modelId,
       sttLanguage: v.union(v.literal("auto"), v.literal("ro"), v.literal("en")),

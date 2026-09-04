@@ -4,8 +4,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as auth from "./auth";
 import * as capture from "./capture";
-import * as dictation from "./dictation";
 import * as quickAsk from "./quickask";
+import { ensurePermission, installLoopbackHandler } from "./systemAudio";
 import { currentConflicts, releaseHotkeys, type HotkeyAction } from "./hotkeys";
 import { handle, markReady, send } from "./ipc";
 import { startSync } from "./sync";
@@ -127,24 +127,17 @@ function onHotkey(action: HotkeyAction, { captureOnly }: { captureOnly: boolean 
     });
     return;
   }
-  if (action === "quickAsk" || action === "dictateAndSend") {
-    // ⌥Space is tap-vs-hold (PRD §6.1): the HUD decides. A tap is Quick Ask
-    // (P5); until then it cancels silently, as F6 AC4 requires for a hold
-    // released early.
-    void dictation.startDictation(action === "dictateAndSend" ? "send" : "insert").then((result) => {
-      // PRD §6.1: a tap on ⌥Space is Quick Ask (PLAN task 38).
-      if (result.kind === "cancel" && result.reason === "tap" && action === "quickAsk") return quickAsk.toggle();
-      if (result.kind !== "audio") return;
-      const { bytes, mimeType, durationMs } = result;
-      const mode = action === "dictateAndSend" ? "send" : "insert";
-      const win = window();
-      // Inserted text needs a visible composer; a sent message needs nothing.
-      if (mode === "insert") show(win);
-      send(win, "dictation:result", { bytes, mimeType, durationMs, mode });
-    });
+  if (action === "quickAsk") {
+    // ⌥Space is now unambiguously Quick Ask. It used to be tap-vs-hold against
+    // dictation, which needed a focused HUD window to see the key release;
+    // with both captures toggling, neither the HUD nor the 400 ms guess is
+    // needed.
+    quickAsk.toggle();
     return;
   }
-  // readAloud and future actions are the renderer's.
+  // dictate, systemAudio, readAloud: the renderer owns them. The window is
+  // deliberately not shown — the capture indicator syncs to every device, so
+  // starting dictation from another app no longer has to interrupt it.
   send(window(), "hotkey", { action });
 }
 
@@ -162,18 +155,13 @@ function registerIpc(id: string): void {
   handle("capture:region", capture.captureRegion);
   handle("capture:fullScreen", capture.captureFullScreen);
   handle("capture:window", capture.captureWindow);
+  handle("systemAudio:ensurePermission", ensurePermission);
   handle("overlay:info", async () => {
     const info = capture.overlayInfo();
     if (info === null) throw new Error("no capture in progress");
     return info;
   });
   handle("overlay:done", async (result) => capture.overlayDone(result));
-  handle("hud:info", async () => {
-    const info = dictation.hudInfo();
-    if (info === null) throw new Error("no dictation in progress");
-    return info;
-  });
-  handle("hud:done", async (result) => dictation.hudDone(result));
   handle("quickAsk:resize", async (height) => quickAsk.resize(height));
   handle("quickAsk:close", async () => quickAsk.close());
   handle("quickAsk:openThread", async (threadId) => {
@@ -191,6 +179,7 @@ startTelemetry();
 
 void app.whenReady().then(async () => {
   installSecurityPolicy();
+  installLoopbackHandler();
   startUpdater();
   await auth.load();
   const id = await deviceId();

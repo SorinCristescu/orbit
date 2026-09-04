@@ -66,17 +66,6 @@ export const recordedAudio = z.object({
 });
 export type RecordedAudio = z.infer<typeof recordedAudio>;
 
-export const dictationMode = z.enum(["insert", "send"]);
-export type DictationMode = z.infer<typeof dictationMode>;
-
-export const hudInfo = z.object({ mode: dictationMode, startedAt: z.number() });
-export type HudInfo = z.infer<typeof hudInfo>;
-
-export const hudResult = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("audio") }).merge(recordedAudio),
-  z.object({ kind: z.literal("cancel"), reason: z.enum(["tap", "escape", "denied", "silent"]) }),
-]);
-export type HudResult = z.infer<typeof hudResult>;
 
 /** Renderer → main, request/response. */
 export const channels = {
@@ -94,8 +83,12 @@ export const channels = {
   "capture:window": { args: z.tuple([]), result: capturedImage.nullable() },
   "overlay:info": { args: z.tuple([]), result: overlayInfo },
   "overlay:done": { args: z.tuple([overlayResult]), result: z.void() },
-  "hud:info": { args: z.tuple([]), result: hudInfo },
-  "hud:done": { args: z.tuple([hudResult]), result: z.void() },
+  /**
+   * Screen Recording is what gates loopback audio on macOS, and it cannot be
+   * prompted for programmatically — so the renderer asks first rather than
+   * starting a capture that silently returns nothing.
+   */
+  "systemAudio:ensurePermission": { args: z.tuple([]), result: z.boolean() },
   "quickAsk:resize": { args: z.tuple([z.number().positive()]), result: z.void() },
   "quickAsk:close": { args: z.tuple([]), result: z.void() },
   "quickAsk:openThread": { args: z.tuple([z.string().min(1)]), result: z.void() },
@@ -112,8 +105,6 @@ export const events = {
   "hotkey": z.object({ action: z.string() }),
   /** A hotkey-initiated capture finished (PRD §5 F4); captureOnly is the ⌥ variant (F5 AC4). */
   "capture:result": capturedImage.extend({ captureOnly: z.boolean() }),
-  /** A push-to-talk clip finished (PRD §5 F6). */
-  "dictation:result": recordedAudio.extend({ mode: dictationMode }),
   /** Main asks the window to show a thread (Quick Ask → "Open in Orbit"). */
   "navigate": z.object({ threadId: z.string() }),
   /** macOS hides the traffic lights in full screen; the renderer drops its inset. */

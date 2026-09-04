@@ -15,8 +15,8 @@ export const DESKTOP_PLATFORM: PlatformCapabilities = {
       window.orbit.capture.onResult(({ captureOnly, ...image }) => cb(image, { captureOnly })),
   },
   onGlobalHotkey: (cb) => window.orbit.hotkeys.onAction(({ action }) => cb(action)),
-  dictation: {
-    onDictation: (cb) => window.orbit.dictation.onResult(({ mode, ...audio }) => cb(audio, mode)),
+  systemAudio: {
+    ensurePermission: () => window.orbit.systemAudio.ensurePermission(),
   },
   openExternal: (url) => void window.orbit.shell.openExternal(url),
 };

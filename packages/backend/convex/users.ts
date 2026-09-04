@@ -5,6 +5,7 @@ import { env } from "./_generated/server.js";
 import { requireUser } from "./lib/identity.js";
 import { defaultPreferences } from "./lib/defaults.js";
 import { modelId } from "./model/ids.js";
+import { captureMode, captureState } from "./model/capture.js";
 
 const preferencesValidator = v.object({
   defaultModel: modelId,
@@ -26,6 +27,7 @@ const userShape = v.object({
   name: v.optional(v.string()),
   imageUrl: v.optional(v.string()),
   preferences: preferencesValidator,
+  capture: v.optional(captureState),
 });
 
 export const current = query({
@@ -129,5 +131,46 @@ export const requireByClerkId = internalQuery({
       });
     }
     return user;
+  },
+});
+
+/**
+ * Publish, refresh or clear the capture indicator.
+ *
+ * `mode: null` clears it. A refresh only moves `beatAt`, so a long meeting is a
+ * heartbeat every 30 seconds rather than a rewrite of the whole row.
+ *
+ * The device id is trusted from the caller: it identifies *which* of the user's
+ * own devices is capturing, never who they are, and the only thing a wrong one
+ * could do is make the user's own indicator misleading to themselves.
+ */
+export const setCapture = mutation({
+  args: {
+    mode: v.union(captureMode, v.null()),
+    deviceId: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { mode, deviceId }) => {
+    const user = await requireUser(ctx);
+    if (mode === null) {
+      // Only the device that started it may stop it, so a stale tab closing
+      // cannot switch off a capture another machine has since begun.
+      if (user.capture !== undefined && user.capture.deviceId !== deviceId) return null;
+      await ctx.db.patch(user._id, { capture: undefined });
+      return null;
+    }
+    const now = Date.now();
+    const existing = user.capture;
+    const unchanged =
+      existing !== undefined && existing.mode === mode && existing.deviceId === deviceId;
+    await ctx.db.patch(user._id, {
+      capture: {
+        mode,
+        deviceId,
+        startedAt: unchanged ? existing.startedAt : now,
+        beatAt: now,
+      },
+    });
+    return null;
   },
 });
