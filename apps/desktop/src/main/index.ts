@@ -52,13 +52,15 @@ function watchIdle(win: BrowserWindow): void {
   });
 }
 
-function window(): BrowserWindow {
+/** `hidden`: recreate a torn-down window without showing it, for background work. */
+function window({ hidden = false }: { hidden?: boolean } = {}): BrowserWindow {
   if (mainWindow === null || mainWindow.isDestroyed()) {
-    mainWindow = createMainWindow(false);
+    mainWindow = createMainWindow(hidden);
     mainWindow.on("closed", () => {
       mainWindow = null;
     });
     watchIdle(mainWindow);
+    if (hidden) mainWindow.emit("hide");
   }
   return mainWindow;
 }
@@ -117,13 +119,12 @@ function onHotkey(action: HotkeyAction, { captureOnly }: { captureOnly: boolean 
   const grab = CAPTURE[action];
   if (grab !== undefined) {
     // PRD §5 F4/F5: the renderer owns encode → upload → send, so a capture
-    // from a hidden window still lands in the thread. Show it so the answer
-    // is visible when it streams.
+    // from a hidden window still lands in the thread. The window is
+    // deliberately not shown: capturing from another app must not pull focus
+    // away from it.
     void grab().then((image) => {
       if (image === null) return;
-      const win = window();
-      show(win);
-      send(win, "capture:result", { ...image, captureOnly });
+      send(window({ hidden: true }), "capture:result", { ...image, captureOnly });
     });
     return;
   }
@@ -138,7 +139,7 @@ function onHotkey(action: HotkeyAction, { captureOnly }: { captureOnly: boolean 
   // dictate, systemAudio, readAloud: the renderer owns them. The window is
   // deliberately not shown — the capture indicator syncs to every device, so
   // starting dictation from another app no longer has to interrupt it.
-  send(window(), "hotkey", { action });
+  send(window({ hidden: true }), "hotkey", { action });
 }
 
 function registerIpc(id: string): void {

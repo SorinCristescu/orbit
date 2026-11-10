@@ -88,7 +88,7 @@ export async function captureFullScreen(): Promise<CapturedImage | null> {
 // Overlay: one transparent window over the union of all displays (PLAN §4.11).
 
 let overlay: BrowserWindow | null = null;
-let pending: { info: OverlayInfo; resolve: (r: OverlayResult) => void } | null = null;
+let pending: { info: OverlayInfo; resolve: (r: OverlayResult) => void; fromOtherApp: boolean } | null = null;
 
 function union(displays: readonly Display[]): Rectangle {
   const xs = displays.map((d) => d.bounds.x);
@@ -109,15 +109,20 @@ export function overlayDone(result: OverlayResult): void {
   pending = null;
   overlay?.close();
   overlay = null;
+  // Focusing the overlay made Orbit the active app. Hiding it hands focus back
+  // to the app the user was capturing from (macOS reactivates the previous one).
+  if (p?.fromOtherApp === true && process.platform === "darwin") app.hide();
   p?.resolve(result);
 }
 
 export function openOverlay(info: OverlayInfo, bounds: Rectangle): Promise<OverlayResult> {
   if (pending !== null) return Promise.resolve({ kind: "cancel" });
   return new Promise((resolve) => {
-    pending = { info, resolve };
+    pending = { info, resolve, fromOtherApp: BrowserWindow.getFocusedWindow() === null };
     overlay = new BrowserWindow({
       ...bounds,
+      // macOS: a non-activating panel takes keys without bringing Orbit forward.
+      ...(process.platform === "darwin" ? { type: "panel" } : {}),
       frame: false,
       transparent: true,
       hasShadow: false,
