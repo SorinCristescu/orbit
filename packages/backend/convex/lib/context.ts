@@ -21,6 +21,7 @@ export const forGeneration = internalQuery({
     messages: v.array(
       v.object({
         role: v.union(v.literal("user"), v.literal("assistant")),
+        excerpt: v.optional(v.string()),
         blocks: v.array(
           v.object({
             type: v.union(v.literal("text"), v.literal("image"), v.literal("thinking")),
@@ -78,7 +79,13 @@ export const forGeneration = internalQuery({
           }
         }
       }
-      if (blocks.length > 0) messages.push({ role: message.role, blocks });
+      if (blocks.length > 0) {
+        messages.push({
+          role: message.role,
+          blocks,
+          ...(message.conversationExcerpt === undefined ? {} : { excerpt: message.conversationExcerpt }),
+        });
+      }
     }
 
     const skillDocs = await Promise.all(thread.activeSkillIds.map((id) => ctx.db.get(id)));

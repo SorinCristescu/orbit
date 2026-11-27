@@ -1,4 +1,4 @@
-import { Camera, Keyboard, Mic, Smartphone } from "lucide-react";
+import { Camera, Ear, Keyboard, Mic, Smartphone } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Message } from "../hooks/useMessages";
 import { messageText } from "../hooks/useMessages";
@@ -9,6 +9,12 @@ const SOURCE_ICON: Record<Message["source"], ReactNode> = {
   voice: <Mic className="size-3" />,
   screenshot: <Camera className="size-3" />,
   mobile: <Smartphone className="size-3" />,
+  overheard: <Ear className="size-3" />,
+};
+
+const SOURCE_LABEL: Partial<Record<Message["source"], string>> = {
+  voice: "dictated",
+  overheard: "heard in conversation",
 };
 
 /**
@@ -45,8 +51,14 @@ export function UserMessage({ message }: { message: Message }) {
       {message.source !== "keyboard" && (
         <span className="text-fg-subtle flex items-center gap-1 pr-1 text-xs">
           {SOURCE_ICON[message.source]}
-          {message.source === "voice" ? "dictated" : message.source}
+          {SOURCE_LABEL[message.source] ?? message.source}
         </span>
+      )}
+      {message.conversationExcerpt !== undefined && (
+        <details className="text-fg-subtle max-w-[85%] pr-1 text-xs">
+          <summary className="cursor-pointer text-right">Conversation</summary>
+          <p className="mt-1 whitespace-pre-wrap">{message.conversationExcerpt}</p>
+        </details>
       )}
     </div>
   );

@@ -51,3 +51,30 @@ export function sanitizeKeyterms(raw: readonly string[]): string[] {
   }
   return out;
 }
+
+/**
+ * Scribe v2 Realtime takes at most 50 keyterms of 20 characters each. A longer
+ * term is dropped rather than cut: "Orbit desktop applica" is not a word anyone
+ * says, and biasing towards it only hurts.
+ */
+export const REALTIME_KEYTERMS = 50;
+export const MAX_REALTIME_KEYTERM_LENGTH = 20;
+
+export function realtimeKeyterms(manual: readonly string[], derived: readonly string[]): string[] {
+  return sanitizeKeyterms([...manual, ...derived])
+    .filter((term) => term.length <= MAX_REALTIME_KEYTERM_LENGTH)
+    .slice(0, REALTIME_KEYTERMS);
+}
+
+/**
+ * Document titles come from filenames. "Fișa pacientului" is a name someone
+ * says; "IMG 20260914 103355" or a seven-word sentence is not, and biasing the
+ * transcriber towards it costs a slot and accuracy for nothing.
+ */
+export function isUsefulTitle(title: string): boolean {
+  const trimmed = title.trim();
+  if (trimmed.length === 0) return false;
+  if (trimmed.split(/\s+/).length > 4) return false;
+  const digits = (trimmed.match(/\d/g) ?? []).length;
+  return digits / trimmed.replace(/\s/g, "").length < 0.3;
+}

@@ -35,7 +35,8 @@ const THEMES: ReadonlyArray<{ id: Theme; label: string }> = [
 ];
 
 const LANGUAGES: ReadonlyArray<{ id: SttLanguage; label: string; hint: string }> = [
-  { id: "auto", label: "Auto", hint: "Detects and switches mid-sentence" },
+  { id: "ro-en", label: "RO + EN", hint: "Romanian first, English alongside it" },
+  { id: "auto", label: "Auto", hint: "Detects any language" },
   { id: "ro", label: "Română", hint: "Pin to Romanian" },
   { id: "en", label: "English", hint: "Pin to English" },
 ];
@@ -109,7 +110,7 @@ export function SettingsDialog({
               />
             </Field>
 
-            <Field label="Dictation language" hint="Auto handles Romanian/English code-switching.">
+            <Field label="Dictation language" hint="RO + EN handles Romanian/English code-switching best.">
               <SegmentedGroup
                 options={LANGUAGES}
                 value={draft.sttLanguage}

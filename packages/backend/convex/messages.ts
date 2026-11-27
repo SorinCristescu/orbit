@@ -23,6 +23,7 @@ const sourceValidator = v.union(
   v.literal("voice"),
   v.literal("screenshot"),
   v.literal("mobile"),
+  v.literal("overheard"),
 );
 
 const usageValidator = v.object({
@@ -49,6 +50,7 @@ const messageShape = v.object({
   error: v.optional(v.string()),
   model: v.optional(modelId),
   source: sourceValidator,
+  conversationExcerpt: v.optional(v.string()),
   originDeviceId: v.optional(v.string()),
   audioStorageId: v.optional(v.id("_storage")),
   transcriptConfidence: v.optional(v.number()),
@@ -91,6 +93,7 @@ export const appendUserMessage = mutation({
     threadId: v.id("threads"),
     content: v.array(contentBlock),
     source: sourceValidator,
+    conversationExcerpt: v.optional(v.string()),
     originDeviceId: v.optional(v.string()),
     audioStorageId: v.optional(v.id("_storage")),
     transcriptConfidence: v.optional(v.number()),

@@ -10,7 +10,8 @@ const FALLBACK_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
 export function defaultPreferences(voiceId?: string): Doc<"users">["preferences"] {
   return {
     defaultModel: DEFAULT_MODEL,
-    sttLanguage: "auto",
+    // Romanian first, English expected alongside it: the language this app is used in.
+    sttLanguage: "ro-en",
     ttsVoiceId: voiceId ?? FALLBACK_VOICE_ID,
     ttsAutoplay: false,
     theme: "system",

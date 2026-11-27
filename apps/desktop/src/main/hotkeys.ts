@@ -18,9 +18,15 @@ const ACTIONS = Object.keys(DEFAULT_HOTKEYS) as HotkeyAction[];
 const CAPTURE_ACTIONS = new Set<HotkeyAction>(["captureRegion", "captureScreen", "captureWindow"]);
 
 let conflicts: HotkeyConflict[] = [];
+let bound = new Map<HotkeyAction, string>();
 
 export function currentConflicts(): readonly HotkeyConflict[] {
   return conflicts;
+}
+
+/** The accelerator an action is bound to right now, if any (dictation watches its release). */
+export function boundAccelerator(action: HotkeyAction): string | undefined {
+  return bound.get(action);
 }
 
 function register(
@@ -28,6 +34,7 @@ function register(
   onAction: HotkeyHandler,
 ): { registered: number; conflicts: HotkeyConflict[] } {
   globalShortcut.unregisterAll();
+  bound = new Map();
   const found: HotkeyConflict[] = [];
   const owner = new Map<string, HotkeyAction>();
   let registered = 0;
@@ -66,6 +73,7 @@ function register(
       continue;
     }
     owner.set(accelerator, action);
+    bound.set(action, accelerator);
     registered += 1;
   }
   return { registered, conflicts: found };
@@ -109,4 +117,5 @@ export function applyHotkeys(
 
 export function releaseHotkeys(): void {
   globalShortcut.unregisterAll();
+  bound = new Map();
 }

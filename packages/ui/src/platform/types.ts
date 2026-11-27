@@ -43,6 +43,28 @@ export interface SystemAudioApi {
   readonly ensurePermission: () => Promise<boolean>;
 }
 
+/**
+ * Desktop dictation runs in the shell (a hidden capture window), not in this
+ * page: it has to work with no window open. The composer drives it with the
+ * mic button and receives the text live when a dictation is aimed at it.
+ */
+export interface DictationApi {
+  readonly toggle: () => Promise<void>;
+  readonly onState: (
+    cb: (state: { readonly recording: boolean; readonly target: "composer" | "paste" }) => void,
+  ) => () => void;
+  /** The text so far (`final: false`, each replacing the last), then the text to keep. */
+  readonly onLive: (cb: (live: { readonly text: string; readonly final: boolean }) => void) => () => void;
+}
+
+/** The listening assistant runs in the main window; these are the shell's parts of it. */
+export interface ListenApi {
+  /** Keep the window alive while listening, even when hidden. */
+  readonly hold: (on: boolean) => Promise<void>;
+  /** Asks macOS for the microphone if it has not been asked yet. */
+  readonly ensureMicrophone: () => Promise<boolean>;
+}
+
 export interface HotkeyConflict {
   readonly action: string;
   readonly accelerator: string;
@@ -62,6 +84,10 @@ export interface PlatformCapabilities {
    * browser has no equivalent that reaches other applications.
    */
   readonly systemAudio: SystemAudioApi | null;
+  /** Null on web: the page records and transcribes itself (useRecorder). */
+  readonly dictation: DictationApi | null;
+  /** Null on web: listening needs system audio, which only the desktop shell can capture. */
+  readonly listen: ListenApi | null;
   readonly openExternal: (url: string) => void;
 }
 

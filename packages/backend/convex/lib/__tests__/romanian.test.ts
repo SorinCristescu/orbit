@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   hasRomanianDiacritics,
   isSafeCorrection,
+  mergeDiacritics,
   normalizeRomanian,
   skeleton,
 } from "../romanian.js";
@@ -107,5 +108,40 @@ describe("isSafeCorrection", () => {
         "Am făcut o refactorizare la componentă.",
       ),
     ).toBe(false);
+  });
+});
+
+describe("mergeDiacritics", () => {
+  it("takes every restored word when only diacritics and punctuation moved", () => {
+    expect(mergeDiacritics("as vrea sa vad fisierul", "Aș vrea să văd fișierul.")).toBe(
+      "Aș vrea să văd fișierul.",
+    );
+  });
+
+  it("keeps the restored words around one the model rewrote", () => {
+    // All-or-nothing threw away every diacritic for a single substituted word.
+    expect(mergeDiacritics("mi-e foame si sete acum", "mi-e foame și poftă acum")).toBe(
+      "mi-e foame și sete acum",
+    );
+  });
+
+  it("ignores words the model inserted", () => {
+    expect(mergeDiacritics("vreau sa plec", "vreau foarte mult să plec")).toBe("vreau să plec");
+  });
+
+  it("keeps words the model dropped", () => {
+    expect(mergeDiacritics("deci vreau sa plec", "vreau să plec")).toBe("deci vreau să plec");
+  });
+
+  it("keeps the original spacing between words", () => {
+    expect(mergeDiacritics("sa  vad\nfisierul", "să văd fișierul")).toBe("să  văd\nfișierul");
+  });
+
+  it("returns the original for an empty correction", () => {
+    expect(mergeDiacritics("sa vad", "")).toBe("sa vad");
+  });
+
+  it("normalises cedillas in the result", () => {
+    expect(mergeDiacritics("si asa", "şi aşa")).toBe("și așa");
   });
 });

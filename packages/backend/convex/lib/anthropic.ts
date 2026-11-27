@@ -29,6 +29,8 @@ export interface GenerateRequest {
   readonly reasoning?: Partial<ReasoningSettings>;
   /** Server tools (web search). Omitted entirely when the turn may not search. */
   readonly tools?: readonly unknown[];
+  /** generateText only: give up sooner than the 60 s default (dictation is on a budget). */
+  readonly timeoutMs?: number;
 }
 
 /**
@@ -227,7 +229,7 @@ export async function generateText(request: GenerateRequest): Promise<string> {
       system: request.system,
       messages: request.messages,
     }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(request.timeoutMs ?? 60_000),
   });
 
   if (!response.ok) {

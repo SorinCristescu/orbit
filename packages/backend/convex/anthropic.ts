@@ -30,6 +30,9 @@ const askRequest = z.object({
   threadId: z.string().min(1),
   modelOverride: z.string().refine(isModelId, "Unknown model").optional(),
   historyLimit: z.number().int().positive().max(400).optional(),
+  // Answers to questions the listening assistant overheard draw on their own
+  // budget. Absent for every other turn, which keeps the `ask` limit.
+  purpose: z.literal("overheard").optional(),
 });
 
 /** The question to search on: the newest user turn's text, nothing older. */
@@ -83,7 +86,7 @@ export const ask = browserAction(async (ctx, request) => {
   const threadId = parsed.threadId as Id<"threads">;
 
   try {
-    await enforceLimit(ctx, "ask", user._id);
+    await enforceLimit(ctx, parsed.purpose === "overheard" ? "askOverheard" : "ask", user._id);
   } catch {
     return jsonError(429, "RATE_LIMITED", "Slow down a moment, then retry.");
   }

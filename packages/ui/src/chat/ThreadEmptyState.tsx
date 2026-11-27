@@ -60,7 +60,7 @@ export function ThreadEmptyState({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-(--container-content) flex-1 flex-col justify-center px-4 py-10 sm:px-6">
+    <div className="mx-auto flex min-h-0 w-full max-w-(--container-content) flex-1 flex-col justify-center-safe overflow-y-auto px-4 py-10 sm:px-6">
       <h1 className="text-fg text-2xl font-semibold tracking-tight">
         {name === undefined ? "Ready when you are." : `Ready when you are, ${name.split(" ")[0]}.`}
       </h1>

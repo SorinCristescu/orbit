@@ -23,6 +23,18 @@ export interface SkillInput {
 /** PRD §5 F5 — a screenshot carries an implicit instruction to solve, not describe. */
 export const SCREENSHOT_DIRECTIVE = `Analyse the attached screenshot. If it contains a question, an exercise, a quiz, a coding problem, an error message, a stack trace, or a failing test — solve it directly and completely, showing the reasoning that matters and the final answer clearly. If it is a UI, a document, or a diagram with no explicit question — describe what it is and state the single most useful next action. Answer in the language of the content. Never say "I see a screenshot".`;
 
+/**
+ * Framing for a question the listening assistant overheard. The user is in a
+ * live conversation and was just asked this; the answer is what they need to
+ * reply well, not a reply to the transcript itself.
+ */
+export const OVERHEARD_DIRECTIVE = `I am in a live conversation and was just asked the question below. The transcript of the conversation so far is included for context ("Eu" is me, "Interlocutor" is the other person; it is a raw speech transcript and may contain recognition errors). Give me the answer I need to respond well: lead with the direct answer, then the supporting detail. Answer in the language of the conversation.`;
+
+function overheardPreface(excerpt: string, hasImage: boolean): string {
+  const image = hasImage ? "\n\nI attached a screenshot of what we are looking at; the question may refer to it." : "";
+  return `${OVERHEARD_DIRECTIVE}${image}\n\n<conversation>\n${excerpt}\n</conversation>\n\nThe question:`;
+}
+
 export function buildPersonaBlock(input: PersonaInput): string {
   // Exactly one language rule, ever: shipping the mirror rule alongside an
   // explicit target leaves the model to decide which one wins. When a language
@@ -130,6 +142,8 @@ export interface StoredBlock {
 export interface StoredMessage {
   readonly role: "user" | "assistant";
   readonly blocks: readonly StoredBlock[];
+  /** Set on questions the listening assistant overheard. */
+  readonly excerpt?: string;
 }
 
 function appendToLastUserTurn(messages: Anthropic.MessageParam[], text: string): void {
@@ -177,7 +191,10 @@ export function toAnthropicMessages(
     const content: Anthropic.ContentBlockParam[] = [];
     // PRD §5 F5: a user turn carrying an image is an instruction to solve,
     // not to describe — whether or not the user typed anything alongside it.
-    if (message.role === "user" && message.blocks.some((b) => b.type === "image")) {
+    const hasImage = message.blocks.some((b) => b.type === "image");
+    if (message.role === "user" && message.excerpt !== undefined) {
+      content.push({ type: "text", text: overheardPreface(message.excerpt, hasImage) });
+    } else if (message.role === "user" && hasImage) {
       content.push({ type: "text", text: SCREENSHOT_DIRECTIVE });
     }
     for (const block of message.blocks) {

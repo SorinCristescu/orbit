@@ -4,6 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as auth from "./auth";
 import * as capture from "./capture";
+import { press as pressDictation, startDictation } from "./dictation";
 import * as quickAsk from "./quickask";
 import { enableLoopbackFeatures, ensurePermission, installLoopbackHandler } from "./systemAudio";
 import { currentConflicts, releaseHotkeys, type HotkeyAction } from "./hotkeys";
@@ -37,12 +38,15 @@ let tray: Tray | null = null;
 /** PLAN task 45: a window hidden this long is torn down; a hotkey recreates it in ~1 s. */
 const IDLE_DESTROY_MS = 5 * 60_000;
 let idleTimer: NodeJS.Timeout | null = null;
+/** Set while the listening assistant runs in the main window: tearing it down would end the session. */
+let listenHold = false;
 
 function watchIdle(win: BrowserWindow): void {
   const arm = () => {
     if (idleTimer !== null) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      if (!win.isDestroyed() && !win.isVisible()) win.destroy();
+      if (listenHold) arm();
+      else if (!win.isDestroyed() && !win.isVisible()) win.destroy();
     }, IDLE_DESTROY_MS);
   };
   win.on("hide", arm);
@@ -136,9 +140,15 @@ function onHotkey(action: HotkeyAction, { captureOnly }: { captureOnly: boolean 
     quickAsk.toggle();
     return;
   }
-  // dictate, systemAudio, readAloud: the renderer owns them. The window is
+  if (action === "dictate") {
+    // The hidden capture window owns dictation (main/dictation.ts): it is
+    // always loaded, so the press never waits for this window to boot.
+    pressDictation();
+    return;
+  }
+  // systemAudio, readAloud: the renderer owns them. The window is
   // deliberately not shown — the capture indicator syncs to every device, so
-  // starting dictation from another app no longer has to interrupt it.
+  // starting a capture from another app does not have to interrupt it.
   send(window({ hidden: true }), "hotkey", { action });
 }
 
@@ -157,6 +167,16 @@ function registerIpc(id: string): void {
   handle("capture:fullScreen", capture.captureFullScreen);
   handle("capture:window", capture.captureWindow);
   handle("systemAudio:ensurePermission", ensurePermission);
+  handle("listen:hold", async (on) => {
+    listenHold = on;
+  });
+  handle("listen:ensureMicrophone", async () => {
+    if (process.platform !== "darwin") return true;
+    const status = systemPreferences.getMediaAccessStatus("microphone");
+    if (status === "granted") return true;
+    if (status === "not-determined") return await systemPreferences.askForMediaAccess("microphone");
+    return false;
+  });
   handle("overlay:info", async () => {
     const info = capture.overlayInfo();
     if (info === null) throw new Error("no capture in progress");
@@ -199,6 +219,7 @@ void app.whenReady().then(async () => {
   if (startHidden) mainWindow.emit("hide");
   tray = createTray(() => mainWindow, auth.signOut);
   startSync(id, onHotkey);
+  startDictation(() => mainWindow);
 
   app.on("activate", () => show(window()));
 

@@ -20,6 +20,8 @@ function csp(): string {
     "https://*.ingest.sentry.io",
     "https://*.ingest.de.sentry.io",
     "https://eu.i.posthog.com",
+    // Live dictation streams straight to Scribe Realtime with a single-use token.
+    "wss://api.elevenlabs.io",
     ...(DEV_URL !== undefined ? ["ws://localhost:*", "http://localhost:*"] : []),
   ].join(" ");
   // Vite's React refresh preamble is an inline script in dev; never in a build.

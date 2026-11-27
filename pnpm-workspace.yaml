@@ -16,3 +16,6 @@ allowBuilds:
   esbuild: true
   '@clerk/shared': false
   sharp: true
+  # Ships N-API prebuilds for every desktop target; its install script only
+  # compiles from source when none matches.
+  uiohook-napi: false

@@ -18,5 +18,14 @@ export const DESKTOP_PLATFORM: PlatformCapabilities = {
   systemAudio: {
     ensurePermission: () => window.orbit.systemAudio.ensurePermission(),
   },
+  listen: {
+    hold: (on) => window.orbit.listen.hold(on),
+    ensureMicrophone: () => window.orbit.listen.ensureMicrophone(),
+  },
+  dictation: {
+    toggle: () => window.orbit.dictation.toggle(),
+    onState: (cb) => window.orbit.dictation.onState(cb),
+    onLive: (cb) => window.orbit.dictation.onLive(cb),
+  },
   openExternal: (url) => void window.orbit.shell.openExternal(url),
 };

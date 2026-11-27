@@ -9,7 +9,7 @@ import { captureMode, captureState } from "./model/capture.js";
 
 const preferencesValidator = v.object({
   defaultModel: modelId,
-  sttLanguage: v.union(v.literal("auto"), v.literal("ro"), v.literal("en")),
+  sttLanguage: v.union(v.literal("auto"), v.literal("ro-en"), v.literal("ro"), v.literal("en")),
   ttsVoiceId: v.string(),
   ttsAutoplay: v.boolean(),
   theme: v.union(v.literal("light"), v.literal("dark"), v.literal("system")),

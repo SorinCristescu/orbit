@@ -41,6 +41,8 @@ export const WEB_PLATFORM: PlatformCapabilities = {
   capture: null,
   onGlobalHotkey: null,
   systemAudio: null,
+  dictation: null,
+  listen: null,
   openExternal: (url) => {
     window.open(url, "_blank", "noopener,noreferrer");
   },

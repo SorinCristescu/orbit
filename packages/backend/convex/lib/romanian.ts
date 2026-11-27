@@ -76,6 +76,52 @@ export function isSafeCorrection(original: string, corrected: string): boolean {
 }
 
 /**
+ * Take the model's diacritics word by word, never its words.
+ *
+ * `isSafeCorrection` is all-or-nothing: one substituted word anywhere throws
+ * away every diacritic it restored correctly. Here the two word sequences are
+ * aligned on their skeletons (longest common subsequence), and each original
+ * word that has a matching restored word is replaced by it. A word the model
+ * rewrote, inserted or dropped falls back to what was actually said. The
+ * original whitespace is kept, so only letters inside words can change.
+ */
+export function mergeDiacritics(original: string, corrected: string): string {
+  const parts = original.split(/(\s+)/);
+  const words = parts.filter((_, i) => i % 2 === 0);
+  const fixed = corrected.split(/\s+/).filter((w) => w.length > 0);
+  if (fixed.length === 0) return normalizeRomanian(original);
+
+  const a = words.map(skeleton);
+  const b = fixed.map(skeleton);
+  // lcs[i * width + j] = length of the common subsequence of a[i..] and b[j..].
+  const width = b.length + 1;
+  const lcs = new Int32Array((a.length + 1) * width);
+  const at = (i: number, j: number) => lcs[i * width + j] ?? 0;
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      lcs[i * width + j] = a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
+    }
+  }
+
+  const out = [...words];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      out[i] = fixed[j] ?? out[i] ?? "";
+      i++;
+      j++;
+    } else if (at(i + 1, j) >= at(i, j + 1)) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+
+  return normalizeRomanian(parts.map((part, k) => (k % 2 === 0 ? (out[k / 2] ?? part) : part)).join(""));
+}
+
+/**
  * The instruction for the restoration pass.
  *
  * The transcript is appended as data and labelled as such: it is whatever the

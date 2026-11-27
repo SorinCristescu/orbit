@@ -22,6 +22,7 @@ import { CommandPalette } from "./palette/CommandPalette";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { SkillsView } from "./skills/SkillsView";
 import { KnowledgeView } from "./knowledge/KnowledgeView";
+import { ListenView } from "./listen/ListenView";
 import { HotkeyOnboarding } from "./settings/HotkeyOnboarding";
 import { Sidebar } from "./sidebar/Sidebar";
 import { ErrorState } from "./state/ErrorState";
@@ -65,7 +66,13 @@ export function AppShell({
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Local view state, not a route: the desktop renderer has no router, so this
   // is the only shape that works identically in both shells.
-  const [view, setView] = useState<"chat" | "skills" | "knowledge">("chat");
+  const [view, setView] = useState<"chat" | "skills" | "knowledge" | "listen">("chat");
+  // The listening assistant stays mounted once opened, so moving to a chat
+  // while it listens does not end the session. Desktop only.
+  const [listenMounted, setListenMounted] = useState(false);
+  const [listening, setListening] = useState(false);
+  /** Set by ListenView while it listens: hotkey screenshots go to it, not the chat. */
+  const listenCapture = useRef<((image: CapturedImage) => void) | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   // Skills chosen before a thread exists. A thread row is only worth creating
   // once there is a message to put in it, so intent is held here until send.
@@ -250,24 +257,23 @@ export function AppShell({
 
 
 
-  /** PRD §5 F6: one transcribe path, whether the mic was started by button or hotkey. */
+  /**
+   * PRD §5 F6: the web composer's transcribe path (and system audio on
+   * desktop). Desktop microphone dictation runs in the shell instead.
+   */
   const dictate = useCallback(
-    async (audio: RecordedAudio, mode: "insert" | "send") => {
+    async (audio: RecordedAudio) => {
       setNotice(null);
       try {
         const t = await transcribe(audio);
         if (t.text.trim().length === 0) return null;
-        if (mode === "send") {
-          const { text, ...voice } = t;
-          await send(text, [], "voice", voice);
-        }
         return t.text;
       } catch (error) {
         setNotice(error instanceof Error ? error.message : "Could not transcribe that.");
         return null;
       }
     },
-    [transcribe, send],
+    [transcribe],
   );
 
   useEffect(() => {
@@ -428,6 +434,17 @@ export function AppShell({
   useEffect(() => {
     if (speech.error !== null) setNotice(speech.error);
   }, [speech.error]);
+
+  // Read-aloud would be picked up by the microphone and talked over: a
+  // dictation starting, wherever it is aimed, silences it.
+  const stopSpeech = useRef(speech.stop);
+  stopSpeech.current = speech.stop;
+  useEffect(() => {
+    if (platform.dictation === null) return;
+    return platform.dictation.onState(({ recording }) => {
+      if (recording) stopSpeech.current();
+    });
+  }, [platform]);
   // A capture that fails to start is otherwise silent: the button simply never
   // lights up, which reads as the click not registering.
 
@@ -501,7 +518,11 @@ export function AppShell({
 
   useEffect(() => {
     if (platform.capture === null) return;
-    return platform.capture.onHotkeyCapture((image, { captureOnly }) => void ingestCapture(image, captureOnly));
+    return platform.capture.onHotkeyCapture((image, { captureOnly }) => {
+      const toListen = listenCapture.current;
+      if (toListen !== null) toListen(image);
+      else void ingestCapture(image, captureOnly);
+    });
   }, [platform, ingestCapture]);
 
   // PRD §6.1 in-window keymap. Global hotkeys need the desktop shell.
@@ -593,6 +614,16 @@ export function AppShell({
       setView("knowledge");
       setMobileNavOpen(false);
     },
+    ...(platform.listen === null
+      ? {}
+      : {
+          onOpenListen: () => {
+            setListenMounted(true);
+            setView("listen");
+            setMobileNavOpen(false);
+          },
+          listening,
+        }),
     onSignOut: () => void orbitConfig.signOut(),
     onSearchChange: setSearchTerm,
     searchTerm,
@@ -631,6 +662,19 @@ export function AppShell({
         </Dialog>
 
         <main className="flex min-w-0 flex-1 flex-col">
+          {listenMounted && (
+            <ListenView
+              hidden={view !== "listen"}
+              captureRoute={listenCapture}
+              onActiveChange={setListening}
+              onOpenThread={(id) => {
+                onNavigate(id);
+                setView("chat");
+              }}
+              onAcceptMemory={acceptMemory}
+              onDismissMemory={(m) => void memoryActions.dismissProposal({ messageId: m._id })}
+            />
+          )}
           {view === "skills" ? (
             <SkillsView
               skills={skills}
@@ -650,7 +694,7 @@ export function AppShell({
             />
           ) : view === "knowledge" ? (
             <KnowledgeView />
-          ) : (
+          ) : view === "listen" ? null : (
             <>
           <header
             data-titlebar
@@ -876,7 +920,7 @@ export function AppShell({
               })
             }
             onCapture={() => void capture("region", true)}
-            onDictate={(audio) => dictate(audio, "insert")}
+            onDictate={dictate}
             onSend={(text) => void sendComposer(text)}
             onStop={() => {
               stream.cancel();

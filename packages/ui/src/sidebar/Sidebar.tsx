@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, LogOut, PanelLeftClose, Plus, Search, Settings, Sparkles, X } from "lucide-react";
+import { BookOpen, Ear, LogOut, PanelLeftClose, Plus, Search, Settings, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 import { cn } from "../lib/cn";
 import { Button } from "../components/ui/Button";
@@ -21,6 +21,8 @@ export function Sidebar({
   onOpenSettings,
   onOpenSkills,
   onOpenKnowledge,
+  onOpenListen,
+  listening = false,
   onSignOut,
   activeView,
   onCollapse,
@@ -38,9 +40,13 @@ export function Sidebar({
   onOpenSettings: () => void;
   onOpenSkills: () => void;
   onOpenKnowledge: () => void;
+  /** Desktop only: the listening assistant. Absent hides the entry. */
+  onOpenListen?: () => void;
+  /** The listening assistant is on, wherever the user is. */
+  listening?: boolean;
   onSignOut: () => void;
   /** Which destination is showing, so exactly one thing reads as selected. */
-  activeView: "chat" | "skills" | "knowledge" | "settings";
+  activeView: "chat" | "skills" | "knowledge" | "listen" | "settings";
   onCollapse?: () => void;
   onSearchChange: (term: string) => void;
   searchTerm: string;
@@ -159,6 +165,18 @@ export function Sidebar({
           <BookOpen />
           Knowledge
         </Button>
+        {onOpenListen !== undefined && (
+          <Button
+            variant="ghost"
+            className={cn("w-full justify-start", activeView === "listen" && "bg-active text-fg")}
+            aria-current={activeView === "listen" ? "page" : undefined}
+            onClick={onOpenListen}
+          >
+            <Ear />
+            Listen
+            {listening && <span className="bg-danger ml-auto size-1.5 animate-pulse rounded-full" aria-label="listening" />}
+          </Button>
+        )}
         <div className="flex items-center gap-1">
         <Button
           variant="ghost"

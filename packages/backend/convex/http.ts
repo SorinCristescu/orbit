@@ -5,7 +5,7 @@ import { httpAction } from "./_generated/server.js";
 import { env } from "./_generated/server.js";
 import { internal } from "./_generated/api.js";
 import { ask } from "./anthropic.js";
-import { speak } from "./elevenlabs.js";
+import { speak, transcribeAudio } from "./elevenlabs.js";
 import { desktopCode, desktopRefresh, desktopSignOut, desktopToken } from "./desktopAuth.js";
 import { jsonError, preflight } from "./lib/http.js";
 
@@ -84,11 +84,13 @@ const http = httpRouter();
 http.route({ path: "/clerk-webhook", method: "POST", handler: clerkWebhook });
 
 /** Browser-called routes: the POST handlers are browserAction-wrapped where defined. */
-for (const path of ["/stream", "/tts", "/desktop-code"]) {
+for (const path of ["/stream", "/tts", "/transcribe", "/desktop-code"]) {
   http.route({ path, method: "OPTIONS", handler: preflight });
 }
 http.route({ path: "/stream", method: "POST", handler: ask });
 http.route({ path: "/tts", method: "POST", handler: speak });
+// Dictation refinement: raw audio in, transcript out (elevenlabs.ts).
+http.route({ path: "/transcribe", method: "POST", handler: transcribeAudio });
 // PRD §6.3 — desktop sign-in hand-off.
 http.route({ path: "/desktop-code", method: "POST", handler: desktopCode });
 http.route({ path: "/desktop-token", method: "POST", handler: desktopToken });

@@ -4,6 +4,7 @@ import {
   buildSystem,
   SCREENSHOT_DIRECTIVE,
   toAnthropicMessages,
+  OVERHEARD_DIRECTIVE,
 } from "../assemble.js";
 
 const persona = { userName: "Sorin", todayIso: "2026-08-23", platformNote: undefined };
@@ -210,5 +211,51 @@ describe("answer language — the per-turn reminder that actually holds", () => 
     const messages = toAnthropicMessages(romanianThread, undefined, "pt");
     const first = (messages[0]?.content as { text?: string }[]).map((b) => b.text ?? "").join(" ");
     expect(first).toBe("spune ceva");
+  });
+});
+
+describe("toAnthropicMessages — overheard questions", () => {
+  it("a message without an excerpt replays exactly as before", () => {
+    const stored = [{ role: "user" as const, blocks: [{ type: "text" as const, text: "salut" }] }];
+    expect(toAnthropicMessages(stored, undefined)).toEqual([
+      { role: "user", content: [{ type: "text", text: "salut" }] },
+    ]);
+  });
+
+  it("puts the conversation before the question, labelled as overheard", () => {
+    const out = toAnthropicMessages(
+      [
+        {
+          role: "user",
+          excerpt: "Interlocutor: Cât costă integrarea?",
+          blocks: [{ type: "text", text: "Cât costă integrarea cu sistemul lor?" }],
+        },
+      ],
+      undefined,
+    );
+    const blocks = out[0]?.content as { type: string; text?: string }[];
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]?.text).toContain(OVERHEARD_DIRECTIVE);
+    expect(blocks[0]?.text).toContain("Interlocutor: Cât costă integrarea?");
+    expect(blocks[1]?.text).toBe("Cât costă integrarea cu sistemul lor?");
+  });
+
+  it("an overheard question with a screenshot uses its own framing, not the solve-this directive", () => {
+    const out = toAnthropicMessages(
+      [
+        {
+          role: "user",
+          excerpt: "Interlocutor: Ce zici de graficul ăsta?",
+          blocks: [
+            { type: "image", imageUrl: "https://x/y.webp", mimeType: "image/webp" },
+            { type: "text", text: "Ce părere am despre grafic?" },
+          ],
+        },
+      ],
+      undefined,
+    );
+    const text = JSON.stringify(out[0]?.content);
+    expect(text).not.toContain(SCREENSHOT_DIRECTIVE);
+    expect(text).toContain("screenshot");
   });
 });

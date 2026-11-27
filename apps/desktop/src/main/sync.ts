@@ -16,8 +16,16 @@ import { setTrayPaused } from "./tray";
 
 const HEARTBEAT_MS = 60_000;
 
+let shared: ConvexClient | null = null;
+
+/** The same authenticated client, for main's one-off calls (dictation sessions). */
+export function convexClient(): ConvexClient | null {
+  return shared;
+}
+
 export function startSync(deviceId: string, onAction: HotkeyHandler): void {
   const client = new ConvexClient(import.meta.env.MAIN_VITE_CONVEX_URL);
+  shared = client;
   client.setAuth(({ forceRefreshToken }) => auth.getToken(forceRefreshToken));
 
   // Defaults are live before the first query result, and remain the answer

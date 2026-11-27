@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ConvexError, v } from "convex/values";
-import { action } from "./_generated/server.js";
+import { action, type ActionCtx } from "./_generated/server.js";
 import { env } from "./_generated/server.js";
 import { internal } from "./_generated/api.js";
 import { requireClerkSubject } from "./lib/identity.js";
@@ -8,13 +8,15 @@ import type { Doc } from "./_generated/dataModel.js";
 import { enforceLimit } from "./rateLimit.js";
 import { humanizeTranscriptionError } from "./lib/errors.js";
 import { stripCodeForSpeech } from "./lib/text.js";
-import { mergeKeyterms } from "./lib/keyterms.js";
-import { browserAction, jsonError } from "./lib/http.js";
+import { mergeKeyterms, realtimeKeyterms } from "./lib/keyterms.js";
+import { browserAction, json, jsonError } from "./lib/http.js";
 import {
   RESTORE_SYSTEM_PROMPT,
-  isSafeCorrection,
+  hasRomanianDiacritics,
+  mergeDiacritics,
   normalizeRomanian,
 } from "./lib/romanian.js";
+import { batchLanguage, realtimeLanguage, toIso1, type SttLanguage } from "./lib/sttLanguage.js";
 import { generateText } from "./lib/anthropic.js";
 import { CHEAP_MODEL } from "./model/ids.js";
 
@@ -23,27 +25,34 @@ import { CHEAP_MODEL } from "./model/ids.js";
  *
  * Scribe punctuates and hears Romanian well (3.1% WER on FLEURS), but it does
  * not reliably place ă/â/î/ș/ț — and in Romanian those change the word, not
- * just its look. A cheap model restores them; the result is then *checked*
- * rather than trusted, because a model asked to add diacritics will also
- * happily fix grammar and drop fillers, quietly changing what was said.
+ * just its look. A cheap model restores them; its output is then merged word
+ * by word (`mergeDiacritics`) rather than trusted, because a model asked to add
+ * diacritics will also happily fix grammar and drop fillers, quietly changing
+ * what was said.
  *
- * Every exit returns usable text: a rejected correction, a failed call and a
- * non-Romanian transcript all fall through to the raw words, normalised.
+ * The model runs only when Scribe placed no diacritics at all. That is the
+ * failure worth a round-trip on the dictation hot path; a transcript that
+ * already has them is returned as heard.
+ *
+ * Every exit returns usable text: a failed or slow call and a non-Romanian
+ * transcript all fall through to the raw words, normalised.
  */
+const RESTORE_TIMEOUT_MS = 2_500;
+
 async function restoreRomanian(raw: string, language: string | undefined): Promise<string> {
   const normalized = normalizeRomanian(raw);
-  if (language === undefined || !language.toLowerCase().startsWith("ro")) return normalized;
-  if (normalized.trim().length === 0) return normalized;
+  if (toIso1(language) !== "ro") return normalized;
+  if (normalized.trim().length === 0 || hasRomanianDiacritics(normalized)) return normalized;
 
   try {
     const corrected = await generateText({
       model: CHEAP_MODEL,
       maxTokens: 2_000,
+      timeoutMs: RESTORE_TIMEOUT_MS,
       system: [{ type: "text", text: RESTORE_SYSTEM_PROMPT }],
       messages: [{ role: "user", content: [{ type: "text", text: normalized }] }],
     });
-    const cleaned = normalizeRomanian(corrected.trim());
-    return isSafeCorrection(normalized, cleaned) ? cleaned : normalized;
+    return mergeDiacritics(normalized, corrected);
   } catch {
     // Dictation must never fail because a correction could not be made.
     return normalized;
@@ -83,8 +92,87 @@ const voicesResponse = z.object({
   ),
 });
 
+interface Transcript {
+  text: string;
+  detectedLanguage?: string;
+  confidence?: number;
+}
+
+/** Scribe reads the format from the filename; a WAV sent as "x.webm" is a guess it should not have to make. */
+function filenameFor(type: string): string {
+  if (type.includes("wav")) return "dictation.wav";
+  if (type.includes("ogg")) return "dictation.ogg";
+  if (type.includes("mp4") || type.includes("m4a")) return "dictation.m4a";
+  return "dictation.webm";
+}
+
+/**
+ * One batch Scribe v2 call, shared by the `transcribe` action (stored clips)
+ * and the `/transcribe` route (dictation's refinement pass).
+ *
+ * `heard` is the language realtime detected for the same audio, which is the
+ * best hint the batch call can get when the preference is "ro-en".
+ */
+async function transcribeBlob(
+  ctx: ActionCtx,
+  user: Doc<"users">,
+  blob: Blob,
+  options: { language: SttLanguage; heard?: string },
+): Promise<Transcript> {
+  const form = new FormData();
+  form.append("file", blob, filenameFor(blob.type));
+  form.append("model_id", STT_MODEL);
+  // PRD §5 F6: Scribe's own filler removal is preferred over an LLM clean-up pass.
+  form.append("no_verbatim", "true");
+  form.append("diarize", "false");
+  // "(laughter)" and "(coughs)" are not dictation.
+  form.append("tag_audio_events", "false");
+  const language = batchLanguage(options.language, options.heard);
+  if (language !== undefined) form.append("language_code", language);
+
+  // Each keyterm is its own repeated field. A JSON array is read literally
+  // by the API and rejected for its brackets — verified against the live
+  // endpoint, see lib/keyterms.ts.
+  const derived: string[] = await ctx.runQuery(internal.knowledge.vocabulary, {
+    userId: user._id,
+  });
+  for (const term of mergeKeyterms(user.preferences.sttKeyterms ?? [], derived)) {
+    form.append("keyterms", term);
+  }
+
+  const response = await fetch(`${API}/speech-to-text`, {
+    method: "POST",
+    headers: { "xi-api-key": env.ELEVENLABS_API_KEY },
+    body: form,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    throw new Error(`ElevenLabs STT ${response.status}: ${await response.text()}`);
+  }
+  const parsed = scribeResponse.parse(await response.json());
+
+  const logprobs = (parsed.words ?? [])
+    .map((w) => w.logprob)
+    .filter((p): p is number => p !== undefined);
+  // Word confidence is what "re-record this?" needs; language probability is
+  // only the fallback when Scribe returns no words.
+  const confidence =
+    logprobs.length > 0
+      ? Math.exp(logprobs.reduce((a, b) => a + b, 0) / logprobs.length)
+      : parsed.language_probability;
+
+  const text = await restoreRomanian(parsed.text, parsed.language_code ?? language);
+  return {
+    text,
+    ...(parsed.language_code === undefined ? {} : { detectedLanguage: parsed.language_code }),
+    ...(confidence === undefined ? {} : { confidence }),
+  };
+}
+
+const sttLanguage = v.union(v.literal("auto"), v.literal("ro-en"), v.literal("ro"), v.literal("en"));
+
 export const transcribe = action({
-  args: { storageId: v.id("_storage"), languageOverride: v.optional(v.string()) },
+  args: { storageId: v.id("_storage"), languageOverride: v.optional(sttLanguage) },
   returns: v.object({
     text: v.string(),
     detectedLanguage: v.optional(v.string()),
@@ -102,55 +190,10 @@ export const transcribe = action({
       throw new ConvexError({ code: "AUDIO_NOT_FOUND", message: "That recording is gone." });
     }
 
-    const language = languageOverride ?? user.preferences.sttLanguage;
-    const form = new FormData();
-    form.append("file", blob, "dictation.webm");
-    form.append("model_id", STT_MODEL);
-    // PRD §5 F6: Scribe's own filler removal is preferred over an LLM clean-up pass.
-    form.append("no_verbatim", "true");
-    form.append("diarize", "false");
-    // "auto" means: send nothing and let Scribe detect, including mid-sentence
-    // RO/EN switching — the reason Scribe was chosen over Nova-3 (PRD §0.2).
-    if (language !== "auto") form.append("language_code", language);
-
-    // Each keyterm is its own repeated field. A JSON array is read literally
-    // by the API and rejected for its brackets — verified against the live
-    // endpoint, see lib/keyterms.ts.
-    const derived: string[] = await ctx.runQuery(internal.knowledge.vocabulary, {
-      userId: user._id,
-    });
-    for (const term of mergeKeyterms(user.preferences.sttKeyterms ?? [], derived)) {
-      form.append("keyterms", term);
-    }
-
     try {
-      const response = await fetch(`${API}/speech-to-text`, {
-        method: "POST",
-        headers: { "xi-api-key": env.ELEVENLABS_API_KEY },
-        body: form,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      return await transcribeBlob(ctx, user, blob, {
+        language: languageOverride ?? user.preferences.sttLanguage,
       });
-      if (!response.ok) {
-        throw new Error(`ElevenLabs STT ${response.status}: ${await response.text()}`);
-      }
-      const parsed = scribeResponse.parse(await response.json());
-
-      const logprobs = (parsed.words ?? [])
-        .map((w) => w.logprob)
-        .filter((p): p is number => p !== undefined);
-      const confidence =
-        parsed.language_probability ??
-        (logprobs.length > 0
-          ? Math.exp(logprobs.reduce((a, b) => a + b, 0) / logprobs.length)
-          : undefined);
-
-      const text = await restoreRomanian(parsed.text, parsed.language_code);
-
-      return {
-        text,
-        ...(parsed.language_code === undefined ? {} : { detectedLanguage: parsed.language_code }),
-        ...(confidence === undefined ? {} : { confidence }),
-      };
     } catch (error) {
       throw new ConvexError({
         code: "TRANSCRIPTION_FAILED",
@@ -160,27 +203,80 @@ export const transcribe = action({
   },
 });
 
+/** A dictation clip is seconds long; anything near this is a stuck recorder, not speech. */
+const MAX_DICTATION_BYTES = 20 * 1024 * 1024;
+
 /**
- * PRD §0.2: the realtime path authenticates from the client with a single-use
- * token that expires in 15 minutes and is consumed on use — which is how live
- * dictation stays compatible with §3.1. Built now, consumed in P6.
+ * Dictation's refinement pass: the raw recording in the body, the transcript
+ * back, one round-trip. No upload to storage first — the clip is not kept, so
+ * storing it would only add two network legs to the time before text lands.
+ *
+ * `?heard=` carries the language realtime detected for the same audio.
  */
-export const mintScribeToken = action({
+export const transcribeAudio = browserAction(async (ctx, request) => {
+  const identity = await ctx.auth.getUserIdentity();
+  if (identity === null) return jsonError(401, "UNAUTHENTICATED", "Sign in to continue.");
+
+  const blob = await request.blob();
+  if (blob.size === 0) return jsonError(400, "EMPTY_AUDIO", "That recording was empty.");
+  if (blob.size > MAX_DICTATION_BYTES) return jsonError(413, "TOO_LONG", "That recording is too long.");
+
+  const user: Doc<"users"> = await ctx.runQuery(internal.users.requireByClerkId, {
+    clerkId: identity.subject,
+  });
+  try {
+    await enforceLimit(ctx, "transcribe", user._id);
+  } catch {
+    return jsonError(429, "RATE_LIMITED", "Slow down a moment, then retry.");
+  }
+
+  const heard = new URL(request.url).searchParams.get("heard") ?? undefined;
+  try {
+    const transcript = await transcribeBlob(ctx, user, blob, {
+      language: user.preferences.sttLanguage,
+      ...(heard === undefined ? {} : { heard }),
+    });
+    return json(transcript);
+  } catch (error) {
+    return jsonError(502, "TRANSCRIPTION_FAILED", humanizeTranscriptionError(error));
+  }
+});
+
+/**
+ * Everything a live dictation needs to open its socket, in one call: a
+ * single-use realtime token (15-minute lifetime, consumed on use — PRD §0.2,
+ * which is how the api key never reaches the client) plus the language and
+ * keyterms the socket is configured with.
+ *
+ * The desktop app mints one ahead of time, so pressing the hotkey never waits
+ * on this.
+ */
+export const dictationSession = action({
   args: {},
-  returns: v.object({ token: v.string() }),
-  handler: async (ctx) => {
+  returns: v.object({
+    token: v.string(),
+    languageCode: v.union(v.string(), v.null()),
+    secondaryLanguages: v.array(v.string()),
+    keyterms: v.array(v.string()),
+  }),
+  handler: async (
+    ctx,
+  ): Promise<{ token: string; languageCode: string | null; secondaryLanguages: string[]; keyterms: string[] }> => {
     const clerkId = await requireClerkSubject(ctx);
     const user: Doc<"users"> = await ctx.runQuery(internal.users.requireByClerkId, {
       clerkId,
     });
     await enforceLimit(ctx, "mintScribeToken", user._id);
 
-    const response = await fetch(`${API}/single-use-token/realtime_scribe`, {
-      method: "POST",
-      headers: { "xi-api-key": env.ELEVENLABS_API_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    const [response, derived]: [Response, string[]] = await Promise.all([
+      fetch(`${API}/single-use-token/realtime_scribe`, {
+        method: "POST",
+        headers: { "xi-api-key": env.ELEVENLABS_API_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      }),
+      ctx.runQuery(internal.knowledge.vocabulary, { userId: user._id }),
+    ]);
     if (!response.ok) {
       // The status is the diagnosis: 401 is a key without the realtime scope,
       // 429 is a rate limit, and a generic "retry" message hides both.
@@ -195,7 +291,11 @@ export const mintScribeToken = action({
     }
     const parsed = z.object({ token: z.string() }).parse(await response.json());
     // Only the token crosses the boundary — never the api key, never the raw body.
-    return { token: parsed.token };
+    return {
+      token: parsed.token,
+      ...realtimeLanguage(user.preferences.sttLanguage),
+      keyterms: realtimeKeyterms(user.preferences.sttKeyterms ?? [], derived),
+    };
   },
 });
 
@@ -283,19 +383,15 @@ export const restoreDiacritics = action({
     }
 
     try {
-      const corrected = normalizeRomanian(
-        (
-          await generateText({
-            model: CHEAP_MODEL,
-            maxTokens: 8_000,
-            system: [{ type: "text", text: RESTORE_SYSTEM_PROMPT }],
-            messages: [{ role: "user", content: [{ type: "text", text: normalized }] }],
-          })
-        ).trim(),
+      const corrected = mergeDiacritics(
+        normalized,
+        await generateText({
+          model: CHEAP_MODEL,
+          maxTokens: 8_000,
+          system: [{ type: "text", text: RESTORE_SYSTEM_PROMPT }],
+          messages: [{ role: "user", content: [{ type: "text", text: normalized }] }],
+        }),
       );
-      if (!isSafeCorrection(normalized, corrected)) {
-        return { text: normalized, changed: normalized !== text };
-      }
       return { text: corrected, changed: corrected !== text };
     } catch {
       throw new ConvexError({

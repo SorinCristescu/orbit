@@ -11,6 +11,7 @@ import {
 } from "./_generated/server.js";
 import { requireUser } from "./lib/identity.js";
 import { normalizeRomanian } from "./lib/romanian.js";
+import { isUsefulTitle } from "./lib/keyterms.js";
 import { chunkDocument } from "./lib/chunking.js";
 import { extractDocument } from "./lib/extract.js";
 import { BYTES_PER_EMBEDDING, embedDocument } from "./lib/voyage.js";
@@ -596,8 +597,9 @@ export const vocabulary = internalQuery({
     return [
       ...skills.map((s) => s.name),
       ...collections.map((c) => c.name),
-      // Titles come from filenames, so the separators are noise to a listener.
-      ...documents.map((d) => d.title.replace(/[-_]+/g, " ").trim()),
+      // Titles come from filenames, so the separators are noise to a listener,
+      // and the ones nobody would say out loud only waste a slot.
+      ...documents.map((d) => d.title.replace(/[-_]+/g, " ").trim()).filter(isUsefulTitle),
     ];
   },
 });

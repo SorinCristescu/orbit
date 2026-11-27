@@ -21,6 +21,11 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   embed: { kind: "token bucket", rate: 200, period: HOUR, capacity: 40 },
   // One cheap Haiku call over composer text; generous, but not a loop.
   restoreText: { kind: "token bucket", rate: 240, period: HOUR, capacity: 30 },
+  // The listening assistant: one Haiku call per pause after the other person
+  // speaks, and an answer per question heard. Separate from `ask` so an hour of
+  // meeting cannot spend the chat's budget.
+  listenDetect: { kind: "token bucket", rate: 600, period: HOUR, capacity: 60 },
+  askOverheard: { kind: "token bucket", rate: 120, period: HOUR, capacity: 20 },
 });
 
 export type LimitName =
@@ -30,7 +35,9 @@ export type LimitName =
   | "upload"
   | "mintScribeToken"
   | "embed"
-  | "restoreText";
+  | "restoreText"
+  | "listenDetect"
+  | "askOverheard";
 
 /**
  * Throws a structured error carrying `retryAfter` so a client can back off

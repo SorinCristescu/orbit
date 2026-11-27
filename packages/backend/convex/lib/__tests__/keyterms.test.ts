@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { MAX_KEYTERMS, MAX_KEYTERM_LENGTH, sanitizeKeyterms, mergeKeyterms, SENT_KEYTERMS } from "../keyterms.js";
+import {
+  MAX_KEYTERMS,
+  MAX_KEYTERM_LENGTH,
+  REALTIME_KEYTERMS,
+  isUsefulTitle,
+  realtimeKeyterms,
+  sanitizeKeyterms,
+  mergeKeyterms,
+  SENT_KEYTERMS,
+} from "../keyterms.js";
 
 describe("sanitizeKeyterms", () => {
   it("strips brackets, which the live API rejects outright", () => {
@@ -53,5 +62,31 @@ describe("mergeKeyterms", () => {
   it("stays under the surcharge threshold", () => {
     const many = Array.from({ length: 500 }, (_, i) => `t${i}`);
     expect(mergeKeyterms(many, many).length).toBeLessThanOrEqual(SENT_KEYTERMS);
+  });
+});
+
+describe("realtimeKeyterms", () => {
+  it("puts manual terms first and caps at the realtime limit of 50", () => {
+    const derived = Array.from({ length: 80 }, (_, i) => `term${i}`);
+    const out = realtimeKeyterms(["Orbit"], derived);
+    expect(out).toHaveLength(REALTIME_KEYTERMS);
+    expect(out[0]).toBe("Orbit");
+  });
+
+  it("drops terms over 20 characters rather than cutting them into a different word", () => {
+    expect(realtimeKeyterms(["Convex", "a very long product name here"], [])).toEqual(["Convex"]);
+  });
+});
+
+describe("isUsefulTitle", () => {
+  it("keeps short proper nouns", () => {
+    expect(isUsefulTitle("Fișa pacientului")).toBe(true);
+    expect(isUsefulTitle("Convex")).toBe(true);
+  });
+
+  it("drops filename-like titles nobody says out loud", () => {
+    expect(isUsefulTitle("IMG 20260914 103355")).toBe(false);
+    expect(isUsefulTitle("raport final versiune noua pentru client")).toBe(false);
+    expect(isUsefulTitle("")).toBe(false);
   });
 });

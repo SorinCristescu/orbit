@@ -4,6 +4,7 @@ import type {
   ChannelArgs,
   ChannelResult,
   Event,
+  DictationReport,
   EventPayload,
   OverlayResult,
 } from "@shared/ipc";
@@ -60,6 +61,20 @@ const orbit = {
   },
   systemAudio: {
     ensurePermission: () => invoke("systemAudio:ensurePermission"),
+  },
+  listen: {
+    hold: (on: boolean) => invoke("listen:hold", on),
+    ensureMicrophone: () => invoke("listen:ensureMicrophone"),
+  },
+  dictation: {
+    /** Main window: the composer's mic button. */
+    toggle: () => invoke("dictation:toggle"),
+    onState: (cb: (payload: EventPayload<"dictation:state">) => void) => on("dictation:state", cb),
+    onLive: (cb: (payload: EventPayload<"dictation:live">) => void) => on("dictation:live", cb),
+    /** Capture window only. */
+    session: () => invoke("dictation:session"),
+    report: (report: DictationReport) => invoke("dictation:report", report),
+    onCommand: (cb: (payload: EventPayload<"dictation:command">) => void) => on("dictation:command", cb),
   },
   /** Used only by the capture overlay page. */
   overlay: {

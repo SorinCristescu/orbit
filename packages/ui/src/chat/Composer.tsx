@@ -13,6 +13,8 @@ import { useRecorder, type CaptureSource } from "../hooks/useRecorder";
 import { Spinner } from "../state/Spinner";
 import type { RecordedAudio } from "../platform/types";
 import { usePlatform } from "../platform/context";
+import { applyLive, type LiveSpan } from "../dictation/live";
+import { DraftSync } from "./draftSync";
 import { ModelPicker } from "./ModelPicker";
 import { ReasoningPicker, type Effort, type Thinking } from "./ReasoningPicker";
 import { LanguagePicker } from "./LanguagePicker";
@@ -21,7 +23,6 @@ import { ToolsPicker, type ToolId } from "./ToolsPicker";
 import { SkillPicker, type PickableSkill } from "./SkillPicker";
 import { SkillChips, type ActiveSkill } from "./SkillChips";
 
-const MAX_HEIGHT_PX = 320;
 const DRAFT_DEBOUNCE_MS = 500;
 
 /** PRD §5 F6: hotkey dictation lands at the caret, so the shell needs a handle. */
@@ -134,27 +135,26 @@ export function Composer({
   const [value, setValue] = useState(draft);
   const [transcribing, setTranscribing] = useState(false);
 
-  // Sync in both directions without echo: a remote draft that differs from
-  // what we last saw replaces the box; local edits are pushed after a pause
-  // (never per keystroke, PRD constraint 3 in spirit), and the echo of our
-  // own push equals lastRemote so it is ignored.
-  const lastRemote = useRef(draft);
+  // Sync in both directions without echo: a remote draft replaces the box
+  // only when it is not the echo of one of our own saves (see DraftSync);
+  // local edits are pushed after a pause, never per keystroke (PRD constraint
+  // 3 in spirit). While a dictation writes into the box, sync is held.
+  const sync = useRef<DraftSync | null>(null);
+  sync.current ??= new DraftSync(draft);
+  const [syncHeld, setSyncHeld] = useState(false);
   useEffect(() => {
-    if (draft !== lastRemote.current) {
-      lastRemote.current = draft;
-      setValue(draft);
-    }
+    if (sync.current?.remote(draft) === true) setValue(draft);
   }, [draft]);
   useEffect(() => {
-    if (value === lastRemote.current) return;
+    if (sync.current?.shouldPush(value) !== true) return;
     const timer = setTimeout(() => {
-      lastRemote.current = value;
+      sync.current?.pushed(value);
       onDraftChange(value);
     }, DRAFT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [value, onDraftChange]);
+  }, [value, onDraftChange, syncHeld]);
   const commit = (next: string) => {
-    lastRemote.current = next;
+    sync.current?.pushed(next);
     setValue(next);
     onDraftChange(next);
   };
@@ -166,13 +166,21 @@ export function Composer({
   // Which source the single recorder is currently using. Mutual exclusion is
   // then free: there is one recorder, so a second mode cannot start behind it.
   const [source, setSource] = useState<CaptureSource>("mic");
-  const micActive = recorder.isRecording && source === "mic";
+  // Desktop dictation lives in the shell; the composer only drives it and
+  // receives its text. Web records here, with `recorder`.
+  const dictation = platform.dictation;
+  const [liveRecording, setLiveRecording] = useState(false);
+  const [liveFinishing, setLiveFinishing] = useState(false);
+  const liveSpan = useRef<LiveSpan | null>(null);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const micActive = dictation !== null ? liveRecording : recorder.isRecording && source === "mic";
   const systemActive = recorder.isRecording && source === "system";
   // Transcription happens *after* recording stops, so `isRecording` is already
   // false by then. `source` still holds what was captured, and that is what
   // decides which button waits — otherwise the spinner appears on the
   // microphone for audio the headphones collected.
-  const micBusy = transcribing && source === "mic";
+  const micBusy = dictation !== null ? liveFinishing : transcribing && source === "mic";
   const systemBusy = transcribing && source === "system";
 
   const insertAtCaret = useCallback((text: string) => {
@@ -230,13 +238,48 @@ export function Composer({
     [recorder, source, onDictate, insertAtCaret, onLoopbackStream],
   );
 
-  const toggleDictation = useCallback(() => void toggleCapture("mic"), [toggleCapture]);
+  const toggleDictation = useCallback(() => {
+    if (dictation !== null) void dictation.toggle();
+    else void toggleCapture("mic");
+  }, [dictation, toggleCapture]);
+
+  // Live dictation into the draft: each update replaces the dictated span and
+  // nothing else, so text typed around it survives. The span is kept outside
+  // React state because it must update in step with the value, not a render later.
+  useEffect(() => {
+    if (dictation === null) return;
+    const offState = dictation.onState(({ recording, target }) => {
+      if (target !== "composer") return;
+      setLiveRecording(recording);
+      if (!recording) setLiveFinishing(true);
+    });
+    const offLive = dictation.onLive(({ text, final }) => {
+      const el = textareaRef.current;
+      const current = valueRef.current;
+      const caret = el !== null && document.activeElement === el ? el.selectionStart : current.length;
+      const next = applyLive(current, liveSpan.current, caret, text);
+      liveSpan.current = final ? null : next.span;
+      sync.current?.hold(!final);
+      setSyncHeld(!final);
+      valueRef.current = next.value;
+      setValue(next.value);
+      requestAnimationFrame(() => {
+        el?.setSelectionRange(next.caret, next.caret);
+        if (final) el?.focus();
+      });
+      if (final) setLiveFinishing(false);
+    });
+    return () => {
+      offState();
+      offLive();
+    };
+  }, [dictation, textareaRef]);
 
   // Publish the microphone state upward, so the shell can mirror it to every
   // other device and stop system audio if it was running.
   useEffect(() => {
-    onMicChange?.(recorder.isRecording ? source : null);
-  }, [recorder.isRecording, source, onMicChange]);
+    onMicChange?.(liveRecording ? "mic" : recorder.isRecording ? source : null);
+  }, [liveRecording, recorder.isRecording, source, onMicChange]);
 
   useEffect(() => {
     if (recorder.error !== null) onCaptureError?.(recorder.error);
@@ -249,16 +292,6 @@ export function Composer({
   );
 
 
-  // Auto-grow: reset to auto first, or the box can only ever get taller.
-  const resize = useCallback(() => {
-    const el = textareaRef.current;
-    if (el === null) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
-  }, []);
-
-  useEffect(resize, [value, resize]);
-
   const canSend = (value.trim().length > 0 || attachments.length > 0) && disabled !== true;
 
   const submit = () => {
@@ -266,7 +299,6 @@ export function Composer({
     if (!canSend) return;
     commit("");
     onSend(text);
-    requestAnimationFrame(resize);
   };
 
   return (
@@ -401,9 +433,9 @@ export function Composer({
                 size="iconSm"
                 aria-label={micActive ? "Stop dictation" : "Dictate"}
                 aria-pressed={micActive}
-                disabled={transcribing}
+                disabled={transcribing || liveFinishing}
                 className={cn(micActive && "bg-danger animate-pulse text-white")}
-                onClick={() => void toggleCapture("mic")}
+                onClick={toggleDictation}
               >
                 {micBusy ? <Spinner className="size-4" /> : <Mic />}
               </Button>

@@ -12,7 +12,12 @@ export interface SendOptions {
   readonly text: string;
   /** Already uploaded (see useImageUpload). A message may be images alone. */
   readonly images?: readonly ImageBlock[];
-  readonly source?: "keyboard" | "voice" | "screenshot" | "mobile";
+  readonly source?: "keyboard" | "voice" | "screenshot" | "mobile" | "overheard";
+  /**
+   * The listening assistant's context for an overheard question. Present only
+   * there; it also moves the answer onto its own rate-limit budget.
+   */
+  readonly conversationExcerpt?: string;
   readonly modelOverride?: ModelId;
   /** PRD §5 F6: the raw clip is kept so a transcript can be re-run later. */
   readonly voice?: {
@@ -54,7 +59,7 @@ export function useSendMessage() {
   const abortRef = useRef<AbortController | null>(null);
 
   const send = useCallback(
-    async ({ threadId, text, images = [], source = "keyboard", modelOverride, voice }: SendOptions) => {
+    async ({ threadId, text, images = [], source = "keyboard", modelOverride, voice, conversationExcerpt }: SendOptions) => {
       const trimmed = text.trim();
       if (trimmed.length === 0 && images.length === 0) return;
 
@@ -63,6 +68,7 @@ export function useSendMessage() {
         threadId,
         content: [...images, ...(trimmed.length > 0 ? [{ type: "text" as const, text: trimmed }] : [])],
         source,
+        ...(conversationExcerpt === undefined ? {} : { conversationExcerpt }),
         ...(voice === undefined
           ? {}
           : {
@@ -88,6 +94,7 @@ export function useSendMessage() {
           body: JSON.stringify({
             threadId,
             ...(modelOverride === undefined ? {} : { modelOverride }),
+            ...(conversationExcerpt === undefined ? {} : { purpose: "overheard" }),
           }),
           signal: controller.signal,
         });

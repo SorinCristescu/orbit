@@ -35,7 +35,7 @@ export default defineSchema({
     pendingDraft: v.optional(v.string()),
     preferences: v.object({
       defaultModel: modelId,
-      sttLanguage: v.union(v.literal("auto"), v.literal("ro"), v.literal("en")),
+      sttLanguage: v.union(v.literal("auto"), v.literal("ro-en"), v.literal("ro"), v.literal("en")),
       ttsVoiceId: v.string(),
       ttsAutoplay: v.boolean(),
       theme: v.union(v.literal("light"), v.literal("dark"), v.literal("system")),
@@ -116,7 +116,11 @@ export default defineSchema({
       v.literal("voice"),
       v.literal("screenshot"),
       v.literal("mobile"),
+      // Heard in a conversation by the listening assistant, not typed or dictated.
+      v.literal("overheard"),
     ),
+    // The stretch of conversation an overheard question was asked in.
+    conversationExcerpt: v.optional(v.string()),
     originDeviceId: v.optional(v.string()),
     audioStorageId: v.optional(v.id("_storage")),
     transcriptConfidence: v.optional(v.number()),
